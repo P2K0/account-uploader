@@ -3,6 +3,7 @@ import express from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { UpstreamClient, UpstreamError } from './upstreamClient.js';
+import { SupplyHubClient } from './supplyHubClient.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -19,6 +20,14 @@ const upstream = new UpstreamClient({
   defaultConcurrency: process.env.DEFAULT_CONCURRENCY || '',
   keepaliveIntervalMin: process.env.KEEPALIVE_INTERVAL_MIN ?? 30,
   cookieStorePath: process.env.COOKIE_STORE_PATH ?? '.session-cookie.json',
+});
+
+const supplyHub = new SupplyHubClient({
+  baseUrl: process.env.SUPPLYHUB_BASE_URL || 'https://apihub.nicoai.store',
+  username: process.env.SUPPLYHUB_USERNAME || '',
+  password: process.env.SUPPLYHUB_PASSWORD || '',
+  keepaliveIntervalMin: process.env.KEEPALIVE_INTERVAL_MIN ?? 30,
+  tokenStorePath: process.env.SUPPLYHUB_TOKEN_STORE_PATH ?? '.supplyhub-token.json',
 });
 
 const app = express();
@@ -250,6 +259,255 @@ app.delete(
   }),
 );
 
+/* ==================== Supply Hub (apihub.nicoai.store) Routes ==================== */
+
+app.get(
+  '/api/supplyhub/status',
+  asyncRoute(async (req, res) => {
+    const verify = req.query.verify === '1' || req.query.verify === 'true';
+    const data = await supplyHub.getStatus({ verify });
+    res.json({ ok: true, data });
+  }),
+);
+
+app.post(
+  '/api/supplyhub/reconnect',
+  asyncRoute(async (_req, res) => {
+    await supplyHub.login();
+    const data = await supplyHub.getStatus();
+    res.json({ ok: true, data });
+  }),
+);
+
+// Account (nevermore) board
+app.get(
+  '/api/supplyhub/nevermore/options',
+  asyncRoute(async (req, res) => {
+    const refresh = req.query.refresh === '1' || req.query.refresh === 'true';
+    const data = await supplyHub.getNevermoreOptions({ refresh });
+    res.json({ ok: true, data });
+  }),
+);
+
+app.get(
+  '/api/supplyhub/nevermore/dashboard',
+  asyncRoute(async (_req, res) => {
+    const data = await supplyHub.getNevermoreDashboard();
+    res.json({ ok: true, data });
+  }),
+);
+
+app.get(
+  '/api/supplyhub/nevermore/accounts',
+  asyncRoute(async (req, res) => {
+    const data = await supplyHub.listNevermoreAccounts({
+      limit: req.query.limit || 20,
+      offset: req.query.offset || 0,
+      client_type: req.query.client_type || '',
+      q: req.query.q || '',
+      status: req.query.status || '',
+      include_amounts: req.query.include_amounts ?? '1',
+    });
+    res.json({ ok: true, data });
+  }),
+);
+
+app.post(
+  '/api/supplyhub/nevermore/batch-jobs/precheck',
+  asyncRoute(async (req, res) => {
+    const data = await supplyHub.precheckBatchJob(req.body);
+    res.json({ ok: true, data });
+  }),
+);
+
+app.post(
+  '/api/supplyhub/nevermore/batch-jobs',
+  asyncRoute(async (req, res) => {
+    const data = await supplyHub.createBatchJob(req.body);
+    res.json({ ok: true, data });
+  }),
+);
+
+app.get(
+  '/api/supplyhub/nevermore/batch-jobs',
+  asyncRoute(async (req, res) => {
+    const data = await supplyHub.listBatchJobs({
+      limit: req.query.limit || 20,
+      offset: req.query.offset || 0,
+    });
+    res.json({ ok: true, data });
+  }),
+);
+
+app.get(
+  '/api/supplyhub/nevermore/batch-jobs/:id/rows',
+  asyncRoute(async (req, res) => {
+    const data = await supplyHub.getBatchJobRows(req.params.id);
+    res.json({ ok: true, data });
+  }),
+);
+
+app.post(
+  '/api/supplyhub/nevermore/batch-jobs/:id/stop',
+  asyncRoute(async (req, res) => {
+    const data = await supplyHub.stopBatchJob(req.params.id);
+    res.json({ ok: true, data });
+  }),
+);
+
+app.post(
+  '/api/supplyhub/nevermore/self-login/start',
+  asyncRoute(async (req, res) => {
+    const data = await supplyHub.selfLoginStart(req.body);
+    res.json({ ok: true, data });
+  }),
+);
+
+app.post(
+  '/api/supplyhub/nevermore/self-login/:id/auth-start',
+  asyncRoute(async (req, res) => {
+    const data = await supplyHub.selfLoginAuthStart(req.params.id, req.body);
+    res.json({ ok: true, data });
+  }),
+);
+
+app.post(
+  '/api/supplyhub/nevermore/self-login/:id/callback',
+  asyncRoute(async (req, res) => {
+    const data = await supplyHub.selfLoginCallback(req.params.id, req.body);
+    res.json({ ok: true, data });
+  }),
+);
+
+app.get(
+  '/api/supplyhub/nevermore/self-login/:id/status',
+  asyncRoute(async (req, res) => {
+    const reauth = req.query.reauth === '1' || req.query.reauth === 'true';
+    const data = await supplyHub.selfLoginStatus(req.params.id, { reauth });
+    res.json({ ok: true, data });
+  }),
+);
+
+app.post(
+  '/api/supplyhub/nevermore/self-login/:id/abandon',
+  asyncRoute(async (req, res) => {
+    const data = await supplyHub.selfLoginAbandon(req.params.id);
+    res.json({ ok: true, data });
+  }),
+);
+
+app.get(
+  '/api/supplyhub/nevermore/deliveries',
+  asyncRoute(async (req, res) => {
+    const data = await supplyHub.listDeliveries({
+      limit: req.query.limit || 20,
+      offset: req.query.offset || 0,
+      q: req.query.q || '',
+      state: req.query.state || '',
+    });
+    res.json({ ok: true, data });
+  }),
+);
+
+app.post(
+  '/api/supplyhub/nevermore/deliveries',
+  asyncRoute(async (req, res) => {
+    const data = await supplyHub.createDelivery(req.body);
+    res.json({ ok: true, data });
+  }),
+);
+
+app.get(
+  '/api/supplyhub/rt-extractor/auth-url',
+  asyncRoute(async (_req, res) => {
+    const data = await supplyHub.rtExtractorAuthUrl();
+    res.json({ ok: true, data });
+  }),
+);
+
+app.post(
+  '/api/supplyhub/rt-extractor/exchange',
+  asyncRoute(async (req, res) => {
+    const data = await supplyHub.rtExtractorExchange(req.body);
+    res.json({ ok: true, data });
+  }),
+);
+
+app.get(
+  '/api/supplyhub/rt-extractor/records',
+  asyncRoute(async (_req, res) => {
+    const data = await supplyHub.rtExtractorRecords();
+    res.json({ ok: true, data });
+  }),
+);
+
+// API KEY (newapi) board
+app.get(
+  '/api/supplyhub/newapi/dashboard',
+  asyncRoute(async (req, res) => {
+    const data = await supplyHub.getNewApiDashboard({
+      hours: req.query.hours || 24,
+    });
+    res.json({ ok: true, data });
+  }),
+);
+
+app.get(
+  '/api/supplyhub/newapi/options',
+  asyncRoute(async (req, res) => {
+    const data = await supplyHub.getNewApiOptions(req.query.protocol || 'openai');
+    res.json({ ok: true, data });
+  }),
+);
+
+app.post(
+  '/api/supplyhub/newapi/resources',
+  asyncRoute(async (req, res) => {
+    const data = await supplyHub.createResource(req.body);
+    res.json({ ok: true, data });
+  }),
+);
+
+app.post(
+  '/api/supplyhub/newapi/channels/:id/probe',
+  asyncRoute(async (req, res) => {
+    const data = await supplyHub.probeChannel(req.params.id, req.body);
+    res.json({ ok: true, data });
+  }),
+);
+
+app.post(
+  '/api/supplyhub/newapi/channels/:id/enable',
+  asyncRoute(async (req, res) => {
+    const data = await supplyHub.enableChannel(req.params.id);
+    res.json({ ok: true, data });
+  }),
+);
+
+app.post(
+  '/api/supplyhub/newapi/channels/:id/disable',
+  asyncRoute(async (req, res) => {
+    const data = await supplyHub.disableChannel(req.params.id);
+    res.json({ ok: true, data });
+  }),
+);
+
+app.post(
+  '/api/supplyhub/newapi/tasks/:id/retry',
+  asyncRoute(async (req, res) => {
+    const data = await supplyHub.retryTask(req.params.id);
+    res.json({ ok: true, data });
+  }),
+);
+
+app.post(
+  '/api/supplyhub/newapi/sites/:id/test',
+  asyncRoute(async (req, res) => {
+    const data = await supplyHub.testSite(req.params.id);
+    res.json({ ok: true, data });
+  }),
+);
+
 app.use((err, _req, res, _next) => {
   const status = err instanceof UpstreamError && err.status >= 400 && err.status < 600 ? err.status : 500;
   console.error(`[server] Error (${status}):`, err.message);
@@ -262,15 +520,26 @@ app.use((err, _req, res, _next) => {
 
 app.listen(PORT, async () => {
   console.log(`[server] Account uploader listening on http://localhost:${PORT}`);
+
   if (!upstream.isConfigured()) {
     console.warn('[server] UPSTREAM_USERNAME / UPSTREAM_PASSWORD not configured in .env yet.');
-    return;
+  } else {
+    try {
+      await upstream.ensureAuthenticated();
+    } catch (err) {
+      console.error('[server] Initial sub-club login failed:', err.message);
+    }
+    upstream.startKeepalive();
   }
-  try {
-    await upstream.ensureAuthenticated();
-    upstream.startKeepalive();
-  } catch (err) {
-    console.error('[server] Initial upstream login failed:', err.message);
-    upstream.startKeepalive();
+
+  if (!supplyHub.isConfigured()) {
+    console.warn('[server] SUPPLYHUB_USERNAME / SUPPLYHUB_PASSWORD not configured in .env yet.');
+  } else {
+    try {
+      await supplyHub.ensureAuthenticated();
+    } catch (err) {
+      console.error('[server] Initial Supply Hub login failed:', err.message);
+    }
+    supplyHub.startKeepalive();
   }
 });

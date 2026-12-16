@@ -117,11 +117,14 @@ function switchView(view) {
   $('viewUploader').classList.toggle('hidden', view !== 'uploader');
   $('viewDashboard').classList.toggle('hidden', view !== 'dashboard');
   $('viewVendors').classList.toggle('hidden', view !== 'vendors');
+  $('viewSupplyHub').classList.toggle('hidden', view !== 'supplyhub');
 
   if (view === 'dashboard') {
     refreshDashboardAll();
   } else if (view === 'vendors') {
     refreshVendorsList();
+  } else if (view === 'supplyhub' && typeof window.onSupplyHubTabOpen === 'function') {
+    window.onSupplyHubTabOpen();
   }
 }
 

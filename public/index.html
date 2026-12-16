@@ -18,6 +18,7 @@
           <button class="nav-pill active" type="button" data-view="uploader">上号器</button>
           <button class="nav-pill" type="button" data-view="dashboard">数据大屏 &amp; 账号列表</button>
           <button class="nav-pill" type="button" data-view="vendors" id="navVendorsBtn">下级供应商</button>
+          <button class="nav-pill" type="button" data-view="supplyhub">Supply Hub</button>
         </nav>
       </div>
       <div id="statusBar" class="status-bar">
@@ -453,6 +454,560 @@
         </div>
       </section>
     </div>
+
+    <!-- ==================== 视图 4：Supply Hub（账号供应 + API KEY 渠道） ==================== -->
+    <div id="viewSupplyHub" class="hidden">
+      <section class="card" style="padding: 14px 18px;">
+        <div class="row" style="justify-content: space-between;">
+          <div class="row">
+            <strong>Supply Hub（apihub.nicoai.store）</strong>
+            <div id="shStatusBar" class="status-bar" style="padding: 5px 10px;">
+              <span class="status-dot"></span>
+              <span id="shStatusText">正在检测 Supply Hub 连接...</span>
+            </div>
+          </div>
+          <div class="row">
+            <button id="shReconnectBtn" class="btn btn-secondary btn-sm" type="button">重连 Supply Hub</button>
+            <button id="shRefreshAllBtn" class="btn btn-primary btn-sm" type="button">刷新数据</button>
+          </div>
+        </div>
+        <div id="shConfigWarn" class="alert warn hidden" style="margin-top: 12px; margin-bottom: 0;"></div>
+      </section>
+
+      <div class="tabs" id="shBoardTabs">
+        <button class="tab-btn active" type="button" data-sh-board="nevermore">账号供应 (Account / nevermore)</button>
+        <button class="tab-btn" type="button" data-sh-board="newapi">API KEY 渠道 (newapi)</button>
+      </div>
+
+      <div id="shGlobalAlert" class="alert hidden"></div>
+
+      <!-- ===== Supply Hub 板块 1：账号供应 (nevermore) ===== -->
+      <div id="shBoardNevermore">
+        <div class="subtabs" id="shNvSubTabs">
+          <button class="subtab-btn active" type="button" data-nv-tab="dashboard">大屏 &amp; 账号列表</button>
+          <button class="subtab-btn" type="button" data-nv-tab="batch">批量导入任务 (Batch)</button>
+          <button class="subtab-btn" type="button" data-nv-tab="selflogin">自助登录 / OAuth &amp; RT提取</button>
+          <button class="subtab-btn" type="button" data-nv-tab="deliveries">手动交付单 (Deliveries)</button>
+        </div>
+
+        <!-- NV 1: 大屏 & 账号列表 -->
+        <div id="shNvPanelDashboard">
+          <div class="kpi-grid">
+            <div class="kpi-card">
+              <div class="kpi-label">账号 &amp; 满配额容量</div>
+              <div class="kpi-value" id="shNvKpiAccounts">--</div>
+              <div class="kpi-sub" id="shNvKpiAccountsSub">等待加载...</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">实时 RPM / 可用账号</div>
+              <div class="kpi-value" id="shNvKpiRpm">--</div>
+              <div class="kpi-sub" id="shNvKpiRpmSub">等待加载...</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">单号满配额并发 / RPM</div>
+              <div class="kpi-value" id="shNvKpiSingle">--</div>
+              <div class="kpi-sub" id="shNvKpiSingleSub">等待加载...</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">今日请求 &amp; Token</div>
+              <div class="kpi-value" id="shNvKpiToday">--</div>
+              <div class="kpi-sub" id="shNvKpiTodaySub">等待加载...</div>
+            </div>
+          </div>
+
+          <section class="card">
+            <div class="card-title-row">
+              <h2>Nevermore 账号列表</h2>
+              <span class="hint" id="shNvAccMeta">共 0 个账号</span>
+            </div>
+            <div class="filter-bar">
+              <input id="shNvAccSearch" type="text" placeholder="搜索邮箱 / 账号 ID" />
+              <select id="shNvAccType">
+                <option value="">全部类型</option>
+                <option value="antigravity">Antigravity</option>
+                <option value="ccmax_20x">Claude Code (ccmax_20x)</option>
+              </select>
+              <input id="shNvAccStatus" type="text" style="width: 130px;" placeholder="状态过滤(可选)" />
+              <select id="shNvAccLimit">
+                <option value="20">20 条/页</option>
+                <option value="50">50 条/页</option>
+                <option value="100">100 条/页</option>
+              </select>
+              <button id="shNvAccQueryBtn" class="btn btn-secondary btn-sm" type="button">查询</button>
+            </div>
+            <div class="table-scroll">
+              <table class="result-table">
+                <thead>
+                  <tr>
+                    <th>账号 / 邮箱</th>
+                    <th>类型 / 批次</th>
+                    <th>状态</th>
+                    <th>5h / 7d 用量 &amp; 负载</th>
+                    <th>收益 (本次 / 累计)</th>
+                    <th>创建时间</th>
+                  </tr>
+                </thead>
+                <tbody id="shNvAccBody">
+                  <tr><td colspan="6" class="empty-state">加载中...</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="pagination">
+              <div id="shNvPageInfo">第 1 / 1 页</div>
+              <div class="row">
+                <button id="shNvPrevBtn" class="btn btn-secondary btn-sm" type="button" disabled>上一页</button>
+                <button id="shNvNextBtn" class="btn btn-secondary btn-sm" type="button" disabled>下一页</button>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <!-- NV 2: 批量导入任务 -->
+        <div id="shNvPanelBatch" class="hidden">
+          <section class="card">
+            <div class="card-title-row">
+              <h2>新建批量导入任务 (Batch Job)</h2>
+              <button id="shNvReloadOptsBtn" class="btn btn-secondary btn-sm" type="button">刷新批次与模板</button>
+            </div>
+            <div class="grid-2">
+              <div class="form-group">
+                <label for="shBatchId">供应批次 (batch_id)</label>
+                <select id="shBatchId"><option value="">请先连接加载批次...</option></select>
+              </div>
+              <div class="form-group">
+                <label for="shBatchTemplate">客户端模板 (client_template)</label>
+                <select id="shBatchTemplate"><option value="">请先连接加载模板...</option></select>
+              </div>
+              <div class="form-group">
+                <label for="shBatchProxyMode">代理模式</label>
+                <select id="shBatchProxyMode">
+                  <option value="SUPPLIER">SUPPLIER（自带/供应商代理）</option>
+                  <option value="PLATFORM">PLATFORM（平台代理）</option>
+                  <option value="">不指定（使用国家）</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="shBatchProxyCountry">代理国家（可选）</label>
+                <input id="shBatchProxyCountry" type="text" value="US" placeholder="例如 US" />
+              </div>
+              <div class="form-group">
+                <label for="shBatchConcurrency">并发数</label>
+                <input id="shBatchConcurrency" type="number" min="1" value="3" />
+              </div>
+              <div class="form-group">
+                <label for="shBatchSourceName">任务来源名（可选）</label>
+                <input id="shBatchSourceName" type="text" placeholder="留空自动生成" />
+              </div>
+            </div>
+            <div class="form-group">
+              <label for="shBatchAccountsText">批量账号列表（支持 JSON 数组，或每行 <code>email|refresh_token</code> / <code>email|refresh_token|proxy_url</code>）</label>
+              <textarea id="shBatchAccountsText" rows="7" placeholder="示例 1：a@gmail.com|1//0gxxxxx&#10;示例 2：a@gmail.com|1//0gxxxxx|http://user:pass@ip:port&#10;示例 3：[{&quot;email&quot;:&quot;a@gmail.com&quot;,&quot;refresh_token&quot;:&quot;1//0g...&quot;}]"></textarea>
+              <div class="hint" id="shBatchCountHint">当前已解析 0 条账号</div>
+            </div>
+            <label class="checkbox-row" style="margin-bottom: 12px;">
+              <input id="shBatchCleanFail" type="checkbox" checked />
+              <span>失败时自动清理 (clean_on_failure = true)</span>
+            </label>
+            <div class="row">
+              <button id="shBatchPrecheckBtn" class="btn btn-secondary" type="button">1. 预检 (Precheck)</button>
+              <button id="shBatchSubmitBtn" class="btn btn-primary" type="button">2. 提交批量导入任务</button>
+            </div>
+            <div id="shBatchResultBox" class="hidden" style="margin-top: 12px;"></div>
+          </section>
+
+          <section class="card">
+            <div class="card-title-row">
+              <h2>最近批量任务</h2>
+              <button id="shBatchJobsRefreshBtn" class="btn btn-secondary btn-sm" type="button">刷新列表</button>
+            </div>
+            <div class="table-scroll">
+              <table class="result-table">
+                <thead>
+                  <tr>
+                    <th>任务 / 来源</th>
+                    <th>类型 / 批次</th>
+                    <th>状态</th>
+                    <th>统计 (总/成/败)</th>
+                    <th>创建时间</th>
+                    <th>操作</th>
+                  </tr>
+                </thead>
+                <tbody id="shBatchJobsBody">
+                  <tr><td colspan="6" class="empty-state">暂无数据</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div id="shBatchRowsWrap" class="hidden" style="margin-top: 14px;">
+              <div class="card-title-row">
+                <strong id="shBatchRowsTitle">任务明细</strong>
+                <button id="shBatchRowsCloseBtn" class="btn btn-secondary btn-xs" type="button">收起明细</button>
+              </div>
+              <div class="table-scroll">
+                <table class="result-table">
+                  <thead>
+                    <tr>
+                      <th>#</th>
+                      <th>账号标识</th>
+                      <th>状态</th>
+                      <th>说明 / 错误原因</th>
+                    </tr>
+                  </thead>
+                  <tbody id="shBatchRowsBody"></tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <!-- NV 3: 自助登录 / OAuth & Google RT 提取 -->
+        <div id="shNvPanelSelfLogin" class="hidden">
+          <section class="card">
+            <div class="card-title-row">
+              <h2>自助登录 / 容器 OAuth (Self-Login)</h2>
+            </div>
+            <div class="grid-2">
+              <div class="form-group">
+                <label for="shSlBatchId">供应批次 (batch_id)</label>
+                <select id="shSlBatchId"><option value="">请先加载批次...</option></select>
+              </div>
+              <div class="form-group">
+                <label for="shSlTemplate">客户端模板 (client_template)</label>
+                <select id="shSlTemplate"><option value="">请先加载模板...</option></select>
+              </div>
+              <div class="form-group">
+                <label for="shSlIdentifier">账号标识（邮箱/备注，可选）</label>
+                <input id="shSlIdentifier" type="text" placeholder="例如 user@example.com" />
+              </div>
+              <div class="form-group">
+                <label for="shSlProxyMode">代理模式</label>
+                <select id="shSlProxyMode">
+                  <option value="PLATFORM">PLATFORM（平台代理）</option>
+                  <option value="SUPPLIER">SUPPLIER（自定义代理）</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="shSlProxyUrl">自定义代理 URL（SUPPLIER 可选）</label>
+                <input id="shSlProxyUrl" type="text" placeholder="http://user:pass@host:port" />
+              </div>
+              <div class="form-group">
+                <label for="shSlAgRt">Antigravity RT 直传（可选）</label>
+                <input id="shSlAgRt" type="text" placeholder="若是 Antigravity 可直接填 Refresh Token" />
+              </div>
+            </div>
+            <div class="row">
+              <button id="shSlStartBtn" class="btn btn-primary" type="button">1. 创建自助登录会话 (Start)</button>
+              <button id="shSlAbandonBtn" class="btn btn-danger hidden" type="button">放弃当前会话</button>
+            </div>
+            <div id="shSlFlowBox" class="flow-box hidden">
+              <div><strong>交付单 ID：<span id="shSlDeliveryId"></span> · 状态：<span id="shSlStateText">已启动</span></strong></div>
+              <div class="row" style="margin: 10px 0;">
+                <button id="shSlAuthStartBtn" class="btn btn-primary btn-sm" type="button">2. 获取 OAuth 授权链接</button>
+                <button id="shSlStatusBtn" class="btn btn-secondary btn-sm" type="button">查询当前状态</button>
+              </div>
+              <div id="shSlAuthUrlWrap" class="hidden">
+                <a id="shSlAuthUrl" class="flow-url" href="#" target="_blank" rel="noopener noreferrer"></a>
+                <button id="shSlCopyUrlBtn" class="btn btn-secondary btn-sm" type="button" style="margin-bottom: 10px;">复制授权链接</button>
+                <div class="form-group">
+                  <label for="shSlCallbackInput">3. 粘贴回调链接 / 授权码 (callback)</label>
+                  <input id="shSlCallbackInput" type="text" placeholder="粘贴跳转后的完整回调 URL 或授权码" />
+                </div>
+                <button id="shSlCallbackBtn" class="btn btn-primary" type="button">提交回调完成登录</button>
+              </div>
+            </div>
+          </section>
+
+          <section class="card">
+            <div class="card-title-row">
+              <h2>内置 Google RT 提取器</h2>
+              <button id="shRtRecordsBtn" class="btn btn-secondary btn-sm" type="button">刷新提取记录</button>
+            </div>
+            <div class="row" style="margin-bottom: 10px;">
+              <button id="shRtAuthUrlBtn" class="btn btn-primary btn-sm" type="button">1. 获取 Google 授权链接</button>
+            </div>
+            <div id="shRtBox" class="flow-box hidden" style="margin-bottom: 12px;">
+              <a id="shRtAuthUrl" class="flow-url" href="#" target="_blank" rel="noopener noreferrer"></a>
+              <div class="form-group">
+                <label for="shRtCallbackInput">2. 粘贴浏览器回调链接</label>
+                <input id="shRtCallbackInput" type="text" placeholder="http://localhost.../callback?code=..." />
+              </div>
+              <button id="shRtExchangeBtn" class="btn btn-primary btn-sm" type="button">换取 Refresh Token</button>
+              <div id="shRtExchangeResult" style="margin-top: 8px;"></div>
+            </div>
+            <div id="shRtRecordsWrap"></div>
+          </section>
+        </div>
+
+        <!-- NV 4: 手动交付单 -->
+        <div id="shNvPanelDeliveries" class="hidden">
+          <section class="card">
+            <div class="card-title-row">
+              <h2>手动提交交付单 (Deliveries)</h2>
+            </div>
+            <div class="grid-2">
+              <div class="form-group">
+                <label for="shDelBatchId">供应批次 (batch_id)</label>
+                <select id="shDelBatchId"><option value="">请先加载批次...</option></select>
+              </div>
+              <div class="form-group">
+                <label for="shDelTemplate">客户端模板 (client_template)</label>
+                <select id="shDelTemplate"><option value="">请先加载模板...</option></select>
+              </div>
+              <div class="form-group">
+                <label for="shDelIdentifier">账号标识（邮箱 / 用户名，必填）</label>
+                <input id="shDelIdentifier" type="text" placeholder="user@example.com" />
+              </div>
+              <div class="form-group">
+                <label for="shDelPassword">登录密码（可选）</label>
+                <input id="shDelPassword" type="text" placeholder="可选" />
+              </div>
+              <div class="form-group">
+                <label for="shDelRecovery">辅助邮箱（可选）</label>
+                <input id="shDelRecovery" type="text" placeholder="可选" />
+              </div>
+              <div class="form-group">
+                <label for="shDelTwoFa">2FA 密钥（可选）</label>
+                <input id="shDelTwoFa" type="text" placeholder="可选" />
+              </div>
+              <div class="form-group">
+                <label for="shDelSessionKey">Session Key（可选）</label>
+                <input id="shDelSessionKey" type="text" placeholder="可选" />
+              </div>
+              <div class="form-group">
+                <label for="shDelProxyMat">代理材料（可选）</label>
+                <input id="shDelProxyMat" type="text" placeholder="可选" />
+              </div>
+            </div>
+            <div class="form-group">
+              <label for="shDelSupplement">补充说明（可选）</label>
+              <input id="shDelSupplement" type="text" placeholder="其他补充信息" />
+            </div>
+            <button id="shDelSubmitBtn" class="btn btn-primary" type="button">提交交付单</button>
+          </section>
+
+          <section class="card">
+            <div class="card-title-row">
+              <h2>最近交付单列表</h2>
+              <button id="shDelRefreshBtn" class="btn btn-secondary btn-sm" type="button">刷新列表</button>
+            </div>
+            <div class="table-scroll">
+              <table class="result-table">
+                <thead>
+                  <tr>
+                    <th>账号标识</th>
+                    <th>类型 / 批次</th>
+                    <th>状态</th>
+                    <th>说明</th>
+                    <th>创建时间</th>
+                  </tr>
+                </thead>
+                <tbody id="shDelListBody">
+                  <tr><td colspan="5" class="empty-state">暂无数据</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      <!-- ===== Supply Hub 板块 2：API KEY 渠道 (newapi) ===== -->
+      <div id="shBoardNewApi" class="hidden">
+        <div class="subtabs" id="shNaSubTabs">
+          <button class="subtab-btn active" type="button" data-na-tab="dashboard">站点大屏 &amp; 渠道列表</button>
+          <button class="subtab-btn" type="button" data-na-tab="submit">提交 API Key 资源</button>
+        </div>
+
+        <!-- NA 1: 站点大屏 & 渠道列表 -->
+        <div id="shNaPanelDashboard">
+          <div class="dash-toolbar">
+            <div class="row">
+              <select id="shNaHours">
+                <option value="24">近 24 小时用量</option>
+                <option value="12">近 12 小时用量</option>
+                <option value="6">近 6 小时用量</option>
+                <option value="3">近 3 小时用量</option>
+              </select>
+              <button id="shNaRefreshBtn" class="btn btn-primary btn-sm" type="button">刷新 API KEY 大屏</button>
+            </div>
+            <span class="hint" id="shNaUpdatedAt">尚未加载</span>
+          </div>
+
+          <div class="kpi-grid">
+            <div class="kpi-card">
+              <div class="kpi-label">平台站点</div>
+              <div class="kpi-value" id="shNaKpiSites">--</div>
+              <div class="kpi-sub" id="shNaKpiSitesSub">等待加载...</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">API 渠道数</div>
+              <div class="kpi-value" id="shNaKpiChannels">--</div>
+              <div class="kpi-sub" id="shNaKpiChannelsSub">等待加载...</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">API 资源数</div>
+              <div class="kpi-value" id="shNaKpiResources">--</div>
+              <div class="kpi-sub" id="shNaKpiResourcesSub">等待加载...</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">周期请求 &amp; 消耗</div>
+              <div class="kpi-value" id="shNaKpiUsage">--</div>
+              <div class="kpi-sub" id="shNaKpiUsageSub">等待加载...</div>
+            </div>
+          </div>
+
+          <section class="card">
+            <div class="card-title-row">
+              <h2>聚合站点概览</h2>
+              <span class="hint" id="shNaSitesMeta"></span>
+            </div>
+            <div class="table-scroll">
+              <table class="result-table">
+                <thead>
+                  <tr>
+                    <th>站点</th>
+                    <th>版本 / 协议</th>
+                    <th>实时 RPM / TPM</th>
+                    <th>24h 请求</th>
+                    <th>准入 / 账单状态</th>
+                    <th>操作</th>
+                  </tr>
+                </thead>
+                <tbody id="shNaSitesBody">
+                  <tr><td colspan="6" class="empty-state">加载中...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="card">
+            <div class="card-title-row">
+              <h2>渠道列表 (Channels)</h2>
+              <span class="hint" id="shNaChannelsMeta"></span>
+            </div>
+            <div class="table-scroll">
+              <table class="result-table">
+                <thead>
+                  <tr>
+                    <th>渠道 / 资源名</th>
+                    <th>站点 / 版本</th>
+                    <th>审核 / 同步 / 远端状态</th>
+                    <th>已用额度 / 本月费用</th>
+                    <th>快捷操作</th>
+                  </tr>
+                </thead>
+                <tbody id="shNaChannelsBody">
+                  <tr><td colspan="5" class="empty-state">加载中...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="card">
+            <div class="card-title-row">
+              <h2>最近同步任务 (Tasks)</h2>
+              <span class="hint" id="shNaTasksMeta"></span>
+            </div>
+            <div class="table-scroll">
+              <table class="result-table">
+                <thead>
+                  <tr>
+                    <th>操作 / 版本</th>
+                    <th>渠道 / 站点</th>
+                    <th>状态 / 尝试次数</th>
+                    <th>错误信息</th>
+                    <th>操作</th>
+                  </tr>
+                </thead>
+                <tbody id="shNaTasksBody">
+                  <tr><td colspan="5" class="empty-state">暂无任务</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+
+        <!-- NA 2: 提交 API Key 资源 -->
+        <div id="shNaPanelSubmit" class="hidden">
+          <section class="card">
+            <div class="card-title-row">
+              <h2>新增 API Key 供应资源</h2>
+            </div>
+            <div class="grid-2">
+              <div class="form-group">
+                <label for="shResName">资源名称（必填）</label>
+                <input id="shResName" type="text" placeholder="例如 openai-team-01" />
+              </div>
+              <div class="form-group">
+                <label for="shResProtocol">协议类型</label>
+                <select id="shResProtocol">
+                  <option value="openai">openai</option>
+                  <option value="anthropic">anthropic</option>
+                  <option value="gemini">gemini</option>
+                  <option value="azure">azure</option>
+                  <option value="deepseek">deepseek</option>
+                  <option value="aws">aws</option>
+                  <option value="vertex">vertex</option>
+                  <option value="ali">ali</option>
+                  <option value="volcengine">volcengine</option>
+                  <option value="minimax">minimax</option>
+                  <option value="mistral">mistral</option>
+                  <option value="doubao">doubao</option>
+                  <option value="custom">custom</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="shResGroup">渠道分组 (channel_group)</label>
+                <input id="shResGroup" type="text" list="shResGroupSuggestions" value="default" placeholder="default" />
+                <datalist id="shResGroupSuggestions"></datalist>
+              </div>
+              <div class="form-group">
+                <label for="shResSiteId">目标站点（必填）</label>
+                <select id="shResSiteId"><option value="">请先加载站点列表...</option></select>
+              </div>
+              <div class="form-group hidden" id="shResAzureWrap">
+                <label for="shResAzureVer">Azure API Version</label>
+                <input id="shResAzureVer" type="text" placeholder="例如 2024-02-01" />
+              </div>
+              <div class="form-group">
+                <label for="shResNote">备注（可选）</label>
+                <input id="shResNote" type="text" placeholder="备注信息" />
+              </div>
+            </div>
+            <div class="form-group">
+              <label for="shResSecret">API Key / Secret（必填）</label>
+              <input id="shResSecret" type="text" placeholder="sk-..." />
+            </div>
+            <div class="form-group">
+              <label for="shResModels">支持的模型列表（逗号或换行分隔，必填）</label>
+              <textarea id="shResModels" rows="4" placeholder="gpt-4o, gpt-4.1, claude-3-7-sonnet-20250219"></textarea>
+            </div>
+            <button id="shResSubmitBtn" class="btn btn-primary" type="button">提交 API Key 资源</button>
+          </section>
+
+          <section class="card">
+            <div class="card-title-row">
+              <h2>已提交资源列表 (Resources)</h2>
+              <span class="hint" id="shNaResMeta"></span>
+            </div>
+            <div class="table-scroll">
+              <table class="result-table">
+                <thead>
+                  <tr>
+                    <th>资源名称</th>
+                    <th>协议 / 分组</th>
+                    <th>最新版本 / 绑定站点</th>
+                    <th>本月 / 累计费用</th>
+                    <th>更新时间</th>
+                  </tr>
+                </thead>
+                <tbody id="shNaResBody">
+                  <tr><td colspan="5" class="empty-state">暂无资源</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
   </div>
 
   <!-- 新增 / 编辑下级供应商弹窗 -->
@@ -542,5 +1097,6 @@
   </div>
 
   <script src="/app.js"></script>
+  <script src="/supplyhub.js"></script>
 </body>
 </html>
