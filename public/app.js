@@ -37,6 +37,7 @@ const state = {
   view: 'uploader',
   provider: 'codex',
   mode: 'direct',
+  status: null,
   options: null,
   oauthFlow: null,
   deviceFlow: null,
@@ -49,6 +50,16 @@ const state = {
   accPage: 1,
   accTotal: 0,
   accItems: [],
+  vendorReqSeq: 0,
+  vendorPage: 1,
+  vendorTotal: 0,
+  vendorItems: [],
+  vendorActor: null,
+  vendorRole: null,
+  vendorCanManage: false,
+  vendorCurrency: 'USD',
+  vendorEditing: null,
+  vendorSaving: false,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -105,9 +116,12 @@ function switchView(view) {
     .forEach((b) => b.classList.toggle('active', b.dataset.view === view));
   $('viewUploader').classList.toggle('hidden', view !== 'uploader');
   $('viewDashboard').classList.toggle('hidden', view !== 'dashboard');
+  $('viewVendors').classList.toggle('hidden', view !== 'vendors');
 
   if (view === 'dashboard') {
     refreshDashboardAll();
+  } else if (view === 'vendors') {
+    refreshVendorsList();
   }
 }
 
@@ -120,6 +134,8 @@ $('mainNav').addEventListener('click', (e) => {
 /* ==================== Status & Options ==================== */
 
 function renderStatus(status) {
+  state.status = status;
+  state.vendorCanManage = Boolean(status?.canManageVendors);
   const bar = $('statusBar');
   const text = $('statusText');
   const warn = $('configWarn');
@@ -138,7 +154,8 @@ function renderStatus(status) {
 
   if (status.connected) {
     bar.classList.add('ok');
-    text.textContent = `已连接上级 (${status.username} · ${status.role || 'admin'})`;
+    const levelText = status.vendorLevel ? `/${vendorLevelLabel(status.vendorLevel)}` : '';
+    text.textContent = `已连接上级 (${status.username} · ${status.role || 'admin'}${levelText})`;
   } else {
     bar.classList.add('err');
     text.textContent = `上级未连接: ${status.error || '未知错误'}`;
@@ -155,6 +172,8 @@ async function refreshStatus(verify = false) {
       await loadOptions();
       if (state.view === 'dashboard') {
         refreshDashboardAll();
+      } else if (state.view === 'vendors') {
+        refreshVendorsList();
       }
     }
   } catch (err) {
@@ -977,6 +996,7 @@ $('reconnectBtn').addEventListener('click', async () => {
     if (status.connected) {
       await loadOptions();
       if (state.view === 'dashboard') await refreshDashboardAll();
+      if (state.view === 'vendors') await refreshVendorsList();
     }
   } catch (err) {
     renderStatus({ configured: true, connected: false, error: err.message });
@@ -1358,6 +1378,685 @@ $('ccImportRtBtn').addEventListener('click', async () => {
   } finally {
     btn.disabled = false;
     btn.textContent = '创建容器并导入 RT';
+  }
+});
+
+/* ==================== Sub-Vendor Management ==================== */
+
+function vendorLevelLabel(level) {
+  if (level === 'agent') return '总代理';
+  if (level === 'manager') return '管理供应商';
+  return '子供应商';
+}
+
+function vendorLevelBadge(level) {
+  const cls = level === 'agent' ? 'blue' : level === 'manager' ? 'warn' : 'muted';
+  return `<span class="badge ${cls}">${escapeHtml(vendorLevelLabel(level))}</span>`;
+}
+
+function vendorStatusBadge(v) {
+  if (v.effective_enabled) {
+    return '<span class="badge ok">正常</span>';
+  }
+  if (v.enabled) {
+    return '<span class="badge warn">上级已停用</span>';
+  }
+  return '<span class="badge err">已停用</span>';
+}
+
+function showVendorAlert(type, text) {
+  const el = $('vendorActionAlert');
+  if (!text) {
+    el.classList.add('hidden');
+    return;
+  }
+  el.className = `alert ${type}`;
+  el.textContent = text;
+}
+
+function showVendorModalError(text) {
+  const el = $('vendorModalError');
+  if (!text) {
+    el.classList.add('hidden');
+    el.textContent = '';
+    return;
+  }
+  el.textContent = text;
+  el.classList.remove('hidden');
+}
+
+function renderVendorKPIs(res) {
+  const items = res.items || [];
+  const total = Number(res.total ?? items.length);
+  const enabledCount = items.filter((v) => v.effective_enabled).length;
+  const disabledCount = items.length - enabledCount;
+  const currency = res.currency || 'USD';
+
+  $('vKpiTotal').textContent = fmtNum(total);
+  $('vKpiTotalSub').innerHTML = `
+    <span class="kpi-chip"><span class="badge ok">本页启用 ${enabledCount}</span></span>
+    <span class="kpi-chip"><span class="badge muted">本页停用 ${disabledCount}</span></span>
+  `;
+
+  let totalAccounts = 0;
+  let activeAccounts = 0;
+  let newAccounts = 0;
+  let requests = 0;
+  let succeeded = 0;
+  let totalTokens = 0;
+  let estAmount = 0;
+  let vendorAmount = 0;
+
+  if (res.totals) {
+    const t = res.totals;
+    requests = Number(t.requests ?? 0);
+    succeeded = Number(t.succeeded_requests ?? 0);
+    activeAccounts = Number(t.active_accounts ?? 0);
+    totalTokens =
+      Number(t.input_tokens ?? 0) +
+      Number(t.output_tokens ?? 0) +
+      Number(t.cache_read_tokens ?? 0) +
+      Number(t.cache_write_tokens ?? 0);
+    estAmount = Number(t.estimated_amount ?? 0);
+    vendorAmount = Number(t.vendor_amount ?? 0);
+  }
+
+  // Account counts from usage items (avoid double counting self if subtree includes children)
+  const selfUsage = state.vendorActor
+    ? items.find((v) => v.id === state.vendorActor.id)?.usage
+    : null;
+  if (selfUsage) {
+    totalAccounts = Number(selfUsage.total_accounts ?? 0);
+    newAccounts = Number(selfUsage.new_accounts ?? 0);
+    if (!res.totals && selfUsage.subtree) {
+      requests = Number(selfUsage.subtree.requests ?? 0);
+      succeeded = Number(selfUsage.subtree.succeeded_requests ?? 0);
+      activeAccounts = Number(selfUsage.subtree.active_accounts ?? 0);
+      estAmount = Number(selfUsage.subtree.estimated_amount ?? 0);
+      vendorAmount = Number(selfUsage.subtree.vendor_amount ?? 0);
+    }
+  } else {
+    for (const v of items) {
+      totalAccounts += Number(v.usage?.direct_accounts ?? v.usage?.total_accounts ?? 0);
+      newAccounts += Number(v.usage?.direct_new_accounts ?? v.usage?.new_accounts ?? 0);
+    }
+  }
+
+  $('vKpiAccounts').textContent = fmtNum(totalAccounts);
+  $('vKpiAccountsSub').innerHTML = `
+    <span>周期活跃 <strong>${fmtNum(activeAccounts)}</strong></span>
+    <span>周期新增 <strong>${fmtNum(newAccounts)}</strong></span>
+  `;
+
+  const rate = requests > 0 ? ((succeeded / requests) * 100).toFixed(1) : '0.0';
+  $('vKpiRequests').textContent = fmtNum(requests);
+  $('vKpiRequestsSub').innerHTML = `
+    <span>成功 <strong>${fmtNum(succeeded)}</strong> (${rate}%)</span>
+    <span>Token <strong>${fmtNum(totalTokens)}</strong></span>
+  `;
+
+  $('vKpiAmount').textContent = fmtMoneyFixed(estAmount, currency);
+  $('vKpiAmountSub').innerHTML = `
+    <span>渠道结算 <strong>${fmtMoneyFixed(vendorAmount, currency)}</strong></span>
+    <span>统计窗口 <strong>${escapeHtml(res.usage_window || $('vendorWindow').value)}</strong></span>
+  `;
+}
+
+function renderVendorsTable(res) {
+  state.vendorItems = res.items || [];
+  state.vendorTotal = Number(res.total ?? state.vendorItems.length);
+  state.vendorActor = res.actor || null;
+  state.vendorRole = res.role || 'admin';
+  state.vendorCanManage = Boolean(res.can_manage);
+  state.vendorCurrency = res.currency || 'USD';
+
+  // Permission notice & Add button state
+  const permWarn = $('vendorPermWarn');
+  const addBtn = $('vendorAddBtn');
+  if (!state.vendorCanManage) {
+    permWarn.textContent = '当前账号为子供应商（standard），仅支持查看，无法新增或管理下级供应商。';
+    permWarn.classList.remove('hidden');
+    addBtn.disabled = true;
+  } else {
+    permWarn.classList.add('hidden');
+    addBtn.disabled = false;
+  }
+
+  // Team filter options (if returned by upstream)
+  const teamSel = $('vendorTeamFilter');
+  const teamOpts = res.team_options || [];
+  if (teamOpts.length) {
+    const prevTeam = teamSel.value;
+    teamSel.innerHTML =
+      '<option value="">全部团队</option>' +
+      teamOpts
+        .map(
+          (t) =>
+            `<option value="${escapeHtml(t.id)}">${escapeHtml(t.name)} · ${escapeHtml(
+              vendorLevelLabel(t.level),
+            )} (${t.member_count ?? 0})</option>`,
+        )
+        .join('');
+    teamSel.value = prevTeam;
+    teamSel.classList.remove('hidden');
+  } else {
+    teamSel.classList.add('hidden');
+  }
+
+  renderVendorKPIs(res);
+
+  const limit = Number($('vendorLimitFilter').value || 20);
+  const totalPages = Math.max(1, Math.ceil(state.vendorTotal / limit));
+
+  $('vendorTotalMeta').textContent = `共 ${state.vendorTotal} 个供应商`;
+  $('vendorPageInfo').textContent = `第 ${state.vendorPage} / ${totalPages} 页（共 ${state.vendorTotal} 条）`;
+  $('vendorPrevBtn').disabled = state.vendorPage <= 1;
+  $('vendorNextBtn').disabled = state.vendorPage >= totalPages;
+
+  const tbody = $('vendorTableBody');
+  if (!state.vendorItems.length) {
+    tbody.innerHTML = '<tr><td colspan="7" class="empty-state">当前条件下没有供应商记录</td></tr>';
+    return;
+  }
+
+  const actor = state.vendorActor;
+  const currency = state.vendorCurrency;
+
+  tbody.innerHTML = state.vendorItems
+    .map((v) => {
+      const isSelf = Boolean(actor && v.id === actor.id);
+      const canOperate = state.vendorCanManage && !isSelf;
+      const groupsHtml =
+        Array.isArray(v.groups) && v.groups.length
+          ? v.groups.map((g) => `<span class="badge muted">${escapeHtml(g)}</span>`).join(' ')
+          : '<span class="acc-meta">未授权分组</span>';
+
+      const parentText = v.parent_name
+        ? v.parent_name
+        : v.parent_id
+          ? v.parent_id.slice(0, 14)
+          : '平台直属';
+
+      const usage = v.usage;
+      const accHtml = usage
+        ? `<div class="nowrap"><strong>${fmtNum(usage.total_accounts ?? 0)}</strong> 个${
+            usage.direct_accounts !== undefined && usage.direct_accounts !== usage.total_accounts
+              ? ` <span class="acc-meta">(直属 ${fmtNum(usage.direct_accounts)})</span>`
+              : ''
+          }</div>
+           <div class="acc-meta nowrap">活跃 ${fmtNum(usage.subtree?.active_accounts ?? 0)} · 新增 ${fmtNum(
+             usage.new_accounts ?? 0,
+           )}</div>`
+        : '<span class="acc-meta">-</span>';
+
+      const sub = usage?.subtree;
+      const usageHtml = sub
+        ? `<div class="nowrap"><strong>${fmtMoney(sub.estimated_amount ?? 0, usage.currency || currency)}</strong></div>
+           <div class="acc-meta nowrap">${fmtNum(sub.requests ?? 0)} 次请求</div>`
+        : '<span class="acc-meta">-</span>';
+
+      const createdStr = v.created_at ? new Date(v.created_at).toLocaleDateString() : '';
+
+      const actionsHtml = canOperate
+        ? `<div class="actions-cell">
+            <button class="btn btn-secondary btn-xs" type="button" data-vaction="edit" data-id="${escapeHtml(v.id)}">编辑</button>
+            <button class="btn btn-secondary btn-xs" type="button" data-vaction="toggle" data-id="${escapeHtml(v.id)}">${
+              v.enabled ? '停用' : '启用'
+            }</button>
+            <button class="btn btn-danger btn-xs" type="button" data-vaction="delete" data-id="${escapeHtml(v.id)}">删除</button>
+          </div>`
+        : `<span class="acc-meta">${isSelf ? '当前账号' : '-'}</span>`;
+
+      return `
+      <tr data-vendor-id="${escapeHtml(v.id)}">
+        <td>
+          <div class="acc-name">
+            ${escapeHtml(v.name || v.username)}
+            ${isSelf ? '<span class="badge blue" style="margin-left:6px;">本人</span>' : ''}
+          </div>
+          <div class="acc-meta">登录名: ${escapeHtml(v.username || '-')}</div>
+          <div class="acc-meta">ID: ${escapeHtml(String(v.id).slice(0, 16))}${createdStr ? ` · ${escapeHtml(createdStr)}` : ''}</div>
+        </td>
+        <td class="nowrap">
+          <div>${vendorLevelBadge(v.level)}</div>
+          <div class="acc-meta" style="margin-top:4px;">上级: ${escapeHtml(parentText)}</div>
+        </td>
+        <td>${groupsHtml}</td>
+        <td class="nowrap">${vendorStatusBadge(v)}</td>
+        <td>${accHtml}</td>
+        <td>${usageHtml}</td>
+        <td>${actionsHtml}</td>
+      </tr>`;
+    })
+    .join('');
+}
+
+async function refreshVendorsList() {
+  const seq = ++state.vendorReqSeq;
+  const btn = $('vendorRefreshBtn');
+  btn.disabled = true;
+  btn.textContent = '刷新中...';
+  try {
+    const qs = new URLSearchParams({
+      page: String(state.vendorPage),
+      limit: $('vendorLimitFilter').value || '20',
+      window: $('vendorWindow').value || 'today',
+      include_usage: '1',
+    });
+    const q = $('vendorSearch').value.trim();
+    const teamId = $('vendorTeamFilter').value;
+    const provider = $('vendorProvider').value;
+    if (q) qs.set('q', q);
+    if (teamId) qs.set('team_id', teamId);
+    if (provider) qs.set('provider', provider);
+
+    const res = await apiFetch(`/api/vendors?${qs.toString()}`);
+    if (seq !== state.vendorReqSeq) return;
+    renderVendorsTable(res);
+    $('vendorUpdatedAt').textContent = `最近更新：${new Date().toLocaleTimeString()}`;
+  } catch (err) {
+    if (seq !== state.vendorReqSeq) return;
+    showVendorAlert('err', `加载下级供应商失败：${err.message}`);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '刷新列表';
+  }
+}
+
+function populateVendorModalParent(levelValue) {
+  const actor = state.vendorActor;
+  const editing = state.vendorEditing;
+  const parentSel = $('vfParent');
+
+  const options = [{ value: '', label: '平台直属（无上级）' }];
+  const nonStandard = state.vendorItems.filter(
+    (v) => v.id !== editing?.id && v.level !== 'standard',
+  );
+  for (const v of nonStandard) {
+    options.push({ value: v.id, label: `${v.name} · ${vendorLevelLabel(v.level)}` });
+  }
+
+  const targetParentId = actor ? editing?.parent_id ?? actor.id : levelValue === 'agent' ? '' : parentSel.value || editing?.parent_id || '';
+  if (targetParentId && !options.some((o) => o.value === targetParentId)) {
+    const matched =
+      actor && actor.id === targetParentId
+        ? actor
+        : state.vendorItems.find((v) => v.id === targetParentId);
+    options.push({
+      value: targetParentId,
+      label: matched
+        ? `${matched.name} · ${vendorLevelLabel(matched.level)}`
+        : editing?.parent_id === targetParentId && editing.parent_name
+          ? editing.parent_name
+          : targetParentId,
+    });
+  }
+
+  parentSel.innerHTML = options
+    .map((o) => `<option value="${escapeHtml(o.value)}">${escapeHtml(o.label)}</option>`)
+    .join('');
+
+  if (actor) {
+    parentSel.value = editing?.parent_id ?? actor.id;
+    parentSel.disabled = true;
+    $('vfParentHint').textContent = '下级供应商默认归属在当前上级名下';
+  } else if (levelValue === 'agent') {
+    parentSel.value = '';
+    parentSel.disabled = true;
+    $('vfParentHint').textContent = '总代理不能设置上级供应商';
+  } else {
+    parentSel.value = editing?.parent_id || '';
+    parentSel.disabled = false;
+    $('vfParentHint').textContent = '可选择上级供应商，或留空设为平台直属';
+  }
+}
+
+function renderVendorGroupPicker(selectedGroups) {
+  const actor = state.vendorActor;
+  const baseChoices = actor
+    ? Array.isArray(actor.groups)
+      ? actor.groups
+      : state.status?.vendorGroups || []
+    : state.options?.groups || [];
+
+  const allChoices = [...new Set([...baseChoices, ...(selectedGroups || [])])].filter(Boolean);
+  const selectedSet = new Set(selectedGroups || []);
+  const box = $('vfGroupCheckboxes');
+
+  if (!allChoices.length) {
+    box.innerHTML = '<span class="hint" style="margin:0;">当前没有可分配的授权分组</span>';
+    return;
+  }
+
+  box.innerHTML = allChoices
+    .map(
+      (g) => `
+      <label class="group-chip">
+        <input type="checkbox" name="vfGroup" value="${escapeHtml(g)}" ${selectedSet.has(g) ? 'checked' : ''} />
+        <span>${escapeHtml(g)}</span>
+      </label>`,
+    )
+    .join('');
+}
+
+function openVendorModal(editingVendor = null) {
+  if (!state.vendorCanManage) {
+    showVendorAlert('warn', '当前账号无权新增或编辑下级供应商');
+    return;
+  }
+  state.vendorEditing = editingVendor ? structuredClone(editingVendor) : null;
+  const editing = state.vendorEditing;
+  const actor = state.vendorActor;
+
+  showVendorModalError('');
+  $('vendorModalTitle').textContent = editing ? `编辑供应商：${editing.name || editing.username}` : '新增下级供应商';
+  $('vendorModalSaveBtn').textContent = editing ? '保存修改' : '确认创建';
+
+  const usernameInput = $('vfUsername');
+  usernameInput.value = editing?.username || '';
+  usernameInput.readOnly = Boolean(editing);
+  $('vfUsernameHint').textContent = editing
+    ? '登录名创建后不可修改'
+    : '3–64 位，字母或数字开头，支持 _ . @ + -（全局唯一且不可修改）';
+
+  $('vfName').value = editing?.name || '';
+
+  const pwdInput = $('vfPassword');
+  pwdInput.value = '';
+  pwdInput.required = !editing;
+  $('vfPasswordReq').textContent = editing ? '' : '*';
+  $('vfPasswordHint').textContent = editing
+    ? '留空则保持原密码不变；如需重置密码请填写 6–72 位新密码'
+    : '新增必填，长度为 6–72 位';
+
+  // Level options per upstream hierarchy rules
+  const canEditLevel =
+    !actor || !editing || (actor.level === 'agent' && editing.parent_id === actor.id);
+  const levelOpts = [];
+  if (!actor) {
+    levelOpts.push({ value: 'agent', label: '总代理 (agent)' });
+  }
+  if (
+    !actor ||
+    (actor.level === 'agent' && (!editing || editing.parent_id === actor.id)) ||
+    editing?.level === 'manager'
+  ) {
+    levelOpts.push({ value: 'manager', label: '管理供应商 (manager)' });
+  }
+  levelOpts.push({ value: 'standard', label: '子供应商 (standard)' });
+
+  const defaultLevel = editing?.level || (actor?.level === 'agent' ? 'manager' : 'standard');
+  const levelSel = $('vfLevel');
+  levelSel.innerHTML = levelOpts
+    .map((o) => `<option value="${escapeHtml(o.value)}">${escapeHtml(o.label)}</option>`)
+    .join('');
+  levelSel.value = levelOpts.some((o) => o.value === defaultLevel) ? defaultLevel : levelOpts[levelOpts.length - 1].value;
+  levelSel.disabled = !canEditLevel || levelOpts.length <= 1;
+
+  populateVendorModalParent(levelSel.value);
+
+  // Admin-only settlement rate & custom groups
+  const isAdmin = !actor;
+  $('vfSettlementRateWrap').classList.toggle('hidden', !isAdmin);
+  $('vfSettlementRate').value = editing?.settlement_rate ?? '0';
+  $('vfCustomGroupsWrap').classList.toggle('hidden', !isAdmin);
+  $('vfCustomGroups').value = '';
+
+  // Authorized groups
+  const initialGroups = editing
+    ? Array.isArray(editing.groups)
+      ? editing.groups
+      : []
+    : actor && Array.isArray(actor.groups)
+      ? actor.groups
+      : [];
+  renderVendorGroupPicker(initialGroups);
+
+  $('vfEnabled').checked = editing ? Boolean(editing.enabled) : true;
+  $('vendorModal').classList.remove('hidden');
+
+  setTimeout(() => {
+    (editing ? $('vfName') : $('vfUsername')).focus();
+  }, 30);
+}
+
+function closeVendorModal() {
+  if (state.vendorSaving) return;
+  $('vendorModal').classList.add('hidden');
+  state.vendorEditing = null;
+  showVendorModalError('');
+}
+
+$('vfLevel').addEventListener('change', () => {
+  populateVendorModalParent($('vfLevel').value);
+});
+
+$('vendorAddBtn').addEventListener('click', () => openVendorModal(null));
+$('vendorModalCloseBtn').addEventListener('click', closeVendorModal);
+$('vendorModalCancelBtn').addEventListener('click', closeVendorModal);
+$('vendorModal').addEventListener('click', (e) => {
+  if (e.target === $('vendorModal')) closeVendorModal();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !$('vendorModal').classList.contains('hidden')) {
+    closeVendorModal();
+  }
+});
+
+$('vendorForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (state.vendorSaving) return;
+
+  const editing = state.vendorEditing;
+  const actor = state.vendorActor;
+  const username = $('vfUsername').value.trim();
+  const name = $('vfName').value.trim();
+  const password = $('vfPassword').value;
+  const level = $('vfLevel').value;
+  const parent_id = actor
+    ? editing?.parent_id ?? actor.id
+    : level === 'agent'
+      ? ''
+      : $('vfParent').value;
+  const enabled = $('vfEnabled').checked;
+  const settlement_rate = actor
+    ? editing?.settlement_rate ?? '0'
+    : $('vfSettlementRate').value.trim() || '0';
+
+  const checkedGroups = Array.from(
+    document.querySelectorAll('#vfGroupCheckboxes input[name="vfGroup"]:checked'),
+  ).map((el) => el.value);
+  const customGroups = !actor
+    ? $('vfCustomGroups')
+        .value.split(/[,，\n]/)
+        .map((s) => s.trim())
+        .filter(Boolean)
+    : [];
+  const groups = [...new Set([...checkedGroups, ...customGroups])];
+
+  if (!editing && !/^[a-zA-Z0-9][a-zA-Z0-9_.@+-]{2,63}$/.test(username)) {
+    showVendorModalError('登录名格式不正确：需为 3–64 位，以字母或数字开头，仅支持字母、数字及 _ . @ + -');
+    return;
+  }
+  if (!name) {
+    showVendorModalError('请填写供应商显示名称');
+    return;
+  }
+  if (!editing && (password.length < 6 || password.length > 72)) {
+    showVendorModalError('新增供应商必须填写 6–72 位登录密码');
+    return;
+  }
+  if (editing && password && (password.length < 6 || password.length > 72)) {
+    showVendorModalError('新密码长度需为 6–72 位（留空则保持原密码不变）');
+    return;
+  }
+
+  state.vendorSaving = true;
+  const saveBtn = $('vendorModalSaveBtn');
+  const origLabel = saveBtn.textContent;
+  saveBtn.disabled = true;
+  saveBtn.textContent = '保存中...';
+  showVendorModalError('');
+
+  try {
+    const payload = {
+      revision: editing?.revision ?? 0,
+      username,
+      name,
+      password,
+      enabled,
+      level,
+      parent_id,
+      groups,
+      settlement_rate,
+    };
+
+    if (editing) {
+      await apiFetch(`/api/vendors/${encodeURIComponent(editing.id)}`, {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      });
+      showVendorAlert('ok', `下级供应商「${name}」已更新`);
+    } else {
+      await apiFetch('/api/vendors', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      showVendorAlert('ok', `下级供应商「${name} (${username})」已创建`);
+    }
+
+    state.vendorSaving = false;
+    closeVendorModal();
+    await refreshVendorsList();
+  } catch (err) {
+    showVendorModalError(err.message || '保存失败');
+  } finally {
+    state.vendorSaving = false;
+    saveBtn.disabled = false;
+    saveBtn.textContent = origLabel;
+  }
+});
+
+// Vendor filter & pagination events
+$('vendorRefreshBtn').addEventListener('click', () => {
+  showVendorAlert('', '');
+  refreshVendorsList();
+});
+
+$('vendorWindow').addEventListener('change', () => {
+  refreshVendorsList();
+});
+
+$('vendorProvider').addEventListener('change', () => {
+  refreshVendorsList();
+});
+
+$('vendorQueryBtn').addEventListener('click', () => {
+  state.vendorPage = 1;
+  showVendorAlert('', '');
+  refreshVendorsList();
+});
+
+$('vendorSearch').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    state.vendorPage = 1;
+    refreshVendorsList();
+  }
+});
+
+$('vendorTeamFilter').addEventListener('change', () => {
+  state.vendorPage = 1;
+  refreshVendorsList();
+});
+
+$('vendorLimitFilter').addEventListener('change', () => {
+  state.vendorPage = 1;
+  refreshVendorsList();
+});
+
+$('vendorPrevBtn').addEventListener('click', () => {
+  if (state.vendorPage > 1) {
+    state.vendorPage--;
+    refreshVendorsList();
+  }
+});
+
+$('vendorNextBtn').addEventListener('click', () => {
+  state.vendorPage++;
+  refreshVendorsList();
+});
+
+// Vendor table row actions (Edit / Toggle / Delete)
+$('vendorTableBody').addEventListener('click', async (e) => {
+  const btn = e.target.closest('[data-vaction]');
+  if (!btn) return;
+  const { vaction, id } = btn.dataset;
+  const vendor = state.vendorItems.find((v) => v.id === id);
+  if (!vendor) return;
+
+  if (vaction === 'edit') {
+    openVendorModal(vendor);
+    return;
+  }
+
+  if (vaction === 'toggle') {
+    const nextEnabled = !vendor.enabled;
+    const msg = nextEnabled
+      ? `确认启用供应商「${vendor.name} (${vendor.username})」？\n启用后该供应商及其名下账号将恢复正常供给与登录权限。`
+      : `确认停用供应商「${vendor.name} (${vendor.username})」？\n停用后将撤销该供应商及其下级的登录会话，并阻止所属账号接受新请求。`;
+    if (!confirm(msg)) return;
+
+    const orig = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = '处理中...';
+    showVendorAlert('', '');
+    try {
+      await apiFetch(`/api/vendors/${encodeURIComponent(vendor.id)}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          revision: vendor.revision ?? 0,
+          username: vendor.username,
+          name: vendor.name,
+          password: '',
+          enabled: nextEnabled,
+          level: vendor.level,
+          parent_id: vendor.parent_id || '',
+          groups: Array.isArray(vendor.groups) ? vendor.groups : [],
+          settlement_rate: vendor.settlement_rate ?? '0',
+        }),
+      });
+      showVendorAlert('ok', `供应商「${vendor.name}」已${nextEnabled ? '启用' : '停用'}`);
+      await refreshVendorsList();
+    } catch (err) {
+      showVendorAlert('err', `操作失败：${err.message}`);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = orig;
+    }
+    return;
+  }
+
+  if (vaction === 'delete') {
+    const msg = `确认删除下级供应商「${vendor.name} (${vendor.username})」吗？\n注意：若有下级供应商需先移交或删除下级；删除后所属账号归平台并暂停，登录名不可复用。`;
+    if (!confirm(msg)) return;
+
+    const orig = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = '删除中...';
+    showVendorAlert('', '');
+    try {
+      await apiFetch(`/api/vendors/${encodeURIComponent(vendor.id)}`, {
+        method: 'DELETE',
+        body: JSON.stringify({ revision: vendor.revision ?? 0 }),
+      });
+      showVendorAlert('ok', `供应商「${vendor.name}」已删除`);
+      await refreshVendorsList();
+    } catch (err) {
+      showVendorAlert('err', `删除失败：${err.message}`);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = orig;
+    }
   }
 });
 

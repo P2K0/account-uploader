@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>账号上号器 &amp; 数据大屏</title>
+  <title>账号上号器 &amp; 数据大屏 &amp; 下级供应商</title>
   <link rel="stylesheet" href="/style.css" />
 </head>
 <body>
@@ -12,11 +12,12 @@
       <div class="header-left">
         <div>
           <h1>账号上号器</h1>
-          <p class="subtitle">自助上号 + 实时数据大屏 &amp; 账号列表</p>
+          <p class="subtitle">自助上号 + 实时数据大屏 + 下级供应商管理</p>
         </div>
         <nav class="nav-pills" id="mainNav">
           <button class="nav-pill active" type="button" data-view="uploader">上号器</button>
           <button class="nav-pill" type="button" data-view="dashboard">数据大屏 &amp; 账号列表</button>
+          <button class="nav-pill" type="button" data-view="vendors" id="navVendorsBtn">下级供应商</button>
         </nav>
       </div>
       <div id="statusBar" class="status-bar">
@@ -348,6 +349,195 @@
           </div>
         </div>
       </section>
+    </div>
+
+    <!-- ==================== 视图 3：下级供应商管理 ==================== -->
+    <div id="viewVendors" class="hidden">
+      <div class="dash-toolbar">
+        <div class="row">
+          <select id="vendorWindow">
+            <option value="today">今天 (today)</option>
+            <option value="yesterday">昨天 (yesterday)</option>
+            <option value="7d">近 7 天 (7d)</option>
+            <option value="30d">近 30 天 (30d)</option>
+            <option value="this_month">本月 (this_month)</option>
+            <option value="last_month">上月 (last_month)</option>
+          </select>
+          <select id="vendorProvider">
+            <option value="">全部平台</option>
+            <option value="codex">Codex</option>
+            <option value="antigravity">Antigravity</option>
+            <option value="claude">Claude</option>
+          </select>
+          <button id="vendorRefreshBtn" class="btn btn-secondary btn-sm" type="button">刷新列表</button>
+        </div>
+        <div class="row">
+          <span id="vendorUpdatedAt" class="hint">尚未加载</span>
+          <button id="vendorAddBtn" class="btn btn-primary btn-sm" type="button">+ 新增下级供应商</button>
+        </div>
+      </div>
+
+      <div id="vendorPermWarn" class="alert warn hidden"></div>
+
+      <!-- 供应商 KPI 概览 -->
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-label">供应商总数</div>
+          <div class="kpi-value" id="vKpiTotal">--</div>
+          <div class="kpi-sub" id="vKpiTotalSub">加载中...</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">名下账号总数</div>
+          <div class="kpi-value" id="vKpiAccounts">--</div>
+          <div class="kpi-sub" id="vKpiAccountsSub">加载中...</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">周期请求数</div>
+          <div class="kpi-value" id="vKpiRequests">--</div>
+          <div class="kpi-sub" id="vKpiRequestsSub">加载中...</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">周期预估金额</div>
+          <div class="kpi-value" id="vKpiAmount">--</div>
+          <div class="kpi-sub" id="vKpiAmountSub">加载中...</div>
+        </div>
+      </div>
+
+      <!-- 供应商列表 -->
+      <section class="card">
+        <div class="card-title-row">
+          <h2>下级供应商列表</h2>
+          <span class="hint" id="vendorTotalMeta">共 0 个供应商</span>
+        </div>
+
+        <div id="vendorActionAlert" class="alert hidden"></div>
+
+        <div class="filter-bar">
+          <input id="vendorSearch" type="text" placeholder="搜索名称 / 登录名" />
+          <select id="vendorTeamFilter" class="hidden">
+            <option value="">全部团队</option>
+          </select>
+          <select id="vendorLimitFilter">
+            <option value="20">20 条/页</option>
+            <option value="50">50 条/页</option>
+            <option value="100">100 条/页</option>
+          </select>
+          <button id="vendorQueryBtn" class="btn btn-secondary btn-sm" type="button">查询</button>
+        </div>
+
+        <div class="table-scroll">
+          <table class="result-table">
+            <thead>
+              <tr>
+                <th>供应商</th>
+                <th>层级 &amp; 上级</th>
+                <th>授权分组</th>
+                <th>状态</th>
+                <th>名下账号</th>
+                <th>周期用量 &amp; 预估</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody id="vendorTableBody">
+              <tr><td colspan="7" class="empty-state">切换到下级供应商页面后自动加载...</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="pagination">
+          <div id="vendorPageInfo">第 1 / 1 页</div>
+          <div class="row">
+            <button id="vendorPrevBtn" class="btn btn-secondary btn-sm" type="button" disabled>上一页</button>
+            <button id="vendorNextBtn" class="btn btn-secondary btn-sm" type="button" disabled>下一页</button>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <!-- 新增 / 编辑下级供应商弹窗 -->
+  <div id="vendorModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="vendorModalTitle">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3 id="vendorModalTitle">新增下级供应商</h3>
+        <button id="vendorModalCloseBtn" class="modal-close" type="button" aria-label="关闭">&times;</button>
+      </div>
+      <form id="vendorForm">
+        <div class="modal-body">
+          <div id="vendorModalError" class="alert err hidden"></div>
+
+          <div class="grid-2">
+            <div class="form-group">
+              <label for="vfUsername">登录名 *</label>
+              <input
+                id="vfUsername"
+                type="text"
+                required
+                pattern="[a-zA-Z0-9][a-zA-Z0-9_.@+\-]{2,63}"
+                placeholder="例如 sub_vendor01 或邮箱"
+              />
+              <div class="hint" id="vfUsernameHint">3–64 位，字母或数字开头，支持 _ . @ + -（创建后不可修改）</div>
+            </div>
+            <div class="form-group">
+              <label for="vfName">显示名称 *</label>
+              <input id="vfName" type="text" required maxlength="80" placeholder="供应商展示名称" />
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label for="vfPassword">登录密码 <span id="vfPasswordReq">*</span></label>
+            <input
+              id="vfPassword"
+              type="password"
+              autocomplete="new-password"
+              minlength="6"
+              maxlength="72"
+              placeholder="请输入 6–72 位密码"
+            />
+            <div class="hint" id="vfPasswordHint">新增必填，长度为 6–72 位</div>
+          </div>
+
+          <div class="grid-2">
+            <div class="form-group">
+              <label for="vfLevel">供应商层级</label>
+              <select id="vfLevel"></select>
+              <div class="hint">总代理 → 管理供应商 → 子供应商</div>
+            </div>
+            <div class="form-group">
+              <label for="vfParent">上级供应商</label>
+              <select id="vfParent"></select>
+              <div class="hint" id="vfParentHint">下级将归属到该上级供应商名下</div>
+            </div>
+          </div>
+
+          <div class="form-group hidden" id="vfSettlementRateWrap">
+            <label for="vfSettlementRate">结算比例 (settlement_rate)</label>
+            <input id="vfSettlementRate" type="text" inputmode="decimal" placeholder="0" value="0" />
+            <div class="hint">仅平台管理员可调整，默认 0</div>
+          </div>
+
+          <div class="form-group">
+            <label>授权分组</label>
+            <div id="vfGroupCheckboxes" class="group-picker"></div>
+            <div class="hint">勾选允许使用的账号分组；未选则不授予资源。下级只能使用上级授权范围。</div>
+          </div>
+
+          <div class="form-group hidden" id="vfCustomGroupsWrap">
+            <label for="vfCustomGroups">额外自定义分组（管理员可选，逗号分隔）</label>
+            <input id="vfCustomGroups" type="text" placeholder="例如 groupA, groupB" />
+          </div>
+
+          <label class="checkbox-row">
+            <input id="vfEnabled" type="checkbox" checked />
+            <span>启用该供应商（停用后将撤销其及下级会话，并阻止所属账号接受新请求）</span>
+          </label>
+        </div>
+
+        <div class="modal-footer">
+          <button id="vendorModalCancelBtn" class="btn btn-secondary" type="button">取消</button>
+          <button id="vendorModalSaveBtn" class="btn btn-primary" type="submit">保存</button>
+        </div>
+      </form>
     </div>
   </div>
 

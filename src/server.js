@@ -114,6 +114,46 @@ app.delete(
   }),
 );
 
+app.get(
+  '/api/vendors',
+  asyncRoute(async (req, res) => {
+    const data = await upstream.listVendors({
+      page: req.query.page || 1,
+      limit: req.query.limit || 20,
+      q: req.query.q || '',
+      team_id: req.query.team_id || '',
+      window: req.query.window ? String(req.query.window) : 'today',
+      provider: req.query.provider ? String(req.query.provider) : '',
+      include_usage: req.query.include_usage ?? '1',
+    });
+    res.json({ ok: true, data });
+  }),
+);
+
+app.post(
+  '/api/vendors',
+  asyncRoute(async (req, res) => {
+    const data = await upstream.createVendor(req.body);
+    res.json({ ok: true, data });
+  }),
+);
+
+app.put(
+  '/api/vendors/:id',
+  asyncRoute(async (req, res) => {
+    const data = await upstream.updateVendor(req.params.id, req.body);
+    res.json({ ok: true, data });
+  }),
+);
+
+app.delete(
+  '/api/vendors/:id',
+  asyncRoute(async (req, res) => {
+    const data = await upstream.deleteVendor(req.params.id, req.body);
+    res.json({ ok: true, data });
+  }),
+);
+
 app.post(
   '/api/onboard/direct',
   asyncRoute(async (req, res) => {

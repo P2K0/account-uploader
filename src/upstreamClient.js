@@ -59,6 +59,17 @@ export class UpstreamClient {
     return this.isVendor() ? '/vendor/accounts' : '/accounts';
   }
 
+  vendorsPrefix() {
+    return this.isVendor() ? '/vendor/vendors' : '/admin/vendors';
+  }
+
+  canManageVendors() {
+    if (!this.meta) return false;
+    if (!this.isVendor()) return true;
+    const level = this.meta?.vendor?.level;
+    return level === 'agent' || level === 'manager';
+  }
+
   _loadCookiesFromDisk() {
     if (!this.cookieStorePath) return;
     try {
@@ -183,13 +194,38 @@ export class UpstreamClient {
   async _rawFetch(apiPath, { method = 'GET', body, headers = {}, timeoutMs = 45000 } = {}) {
     const url = `${this.baseUrl}/api${apiPath.startsWith('/') ? apiPath : `/${apiPath}`}`;
     const hasBody = body !== undefined && body !== null;
-    const res = await fetch(url, {
-      method,
-      headers: this._buildHeaders(hasBody, headers),
-      body: hasBody ? (typeof body === 'string' ? body : JSON.stringify(body)) : undefined,
-      redirect: 'manual',
-      signal: AbortSignal.timeout(timeoutMs),
-    });
+    const upperMethod = String(method || 'GET').toUpperCase();
+    const maxAttempts = upperMethod === 'GET' ? 3 : 1;
+
+    let res;
+    let lastErr;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        res = await fetch(url, {
+          method: upperMethod,
+          headers: this._buildHeaders(hasBody, headers),
+          body: hasBody ? (typeof body === 'string' ? body : JSON.stringify(body)) : undefined,
+          redirect: 'manual',
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+        lastErr = null;
+        break;
+      } catch (err) {
+        lastErr = err;
+        const code = err?.cause?.code || err?.code || '';
+        const isTransient =
+          code === 'ECONNRESET' ||
+          code === 'UND_ERR_SOCKET' ||
+          code === 'EPIPE' ||
+          err?.message === 'fetch failed';
+        if (!isTransient || attempt >= maxAttempts) {
+          throw err;
+        }
+        await new Promise((r) => setTimeout(r, 250 * attempt));
+      }
+    }
+    if (lastErr) throw lastErr;
+
     this._updateCookiesFromResponse(res);
     const data = await this._parseResponse(res);
     return { res, data };
@@ -356,7 +392,11 @@ export class UpstreamClient {
       baseUrl: this.baseUrl,
       username: this.username,
       role: this.meta?.role || 'admin',
+      vendorId: this.meta?.vendor?.id || null,
+      vendorName: this.meta?.vendor?.name || null,
       vendorLevel: this.meta?.vendor?.level || null,
+      vendorGroups: Array.isArray(this.meta?.vendor?.groups) ? this.meta.vendor.groups : [],
+      canManageVendors: this.canManageVendors(),
       lastLoginAt: this.lastLoginAt,
       error: this.lastError,
     };
@@ -934,6 +974,187 @@ export class UpstreamClient {
       method: 'DELETE',
       body: { revision: Number(revision ?? 0) },
       timeoutMs: 20000,
+    });
+  }
+
+  _normalizeVendorGroups(groups) {
+    if (Array.isArray(groups)) {
+      return [...new Set(groups.map((g) => String(g).trim()).filter(Boolean))];
+    }
+    if (typeof groups === 'string') {
+      return [
+        ...new Set(
+          groups
+            .split(/[,，\n]/)
+            .map((g) => g.trim())
+            .filter(Boolean),
+        ),
+      ];
+    }
+    return [];
+  }
+
+  _buildVendorPayload(input = {}, { isUpdate = false } = {}) {
+    const username = String(input.username || '').trim();
+    const name = String(input.name || '').trim();
+    const password = typeof input.password === 'string' ? input.password : '';
+
+    if (!isUpdate) {
+      if (!username) throw new UpstreamError('请填写登录名 (username)', 400);
+      if (!/^[a-zA-Z0-9][a-zA-Z0-9_.@+-]{2,63}$/.test(username)) {
+        throw new UpstreamError(
+          '登录名格式不正确：需为 3–64 位，以字母或数字开头，仅支持字母、数字及 _ . @ + -',
+          400,
+        );
+      }
+      if (!password || password.length < 6 || password.length > 72) {
+        throw new UpstreamError('新增供应商必须设置 6–72 位登录密码', 400);
+      }
+    } else {
+      if (!username) throw new UpstreamError('缺少供应商登录名 (username)', 400);
+      if (password && (password.length < 6 || password.length > 72)) {
+        throw new UpstreamError('密码长度需为 6–72 位（留空则保持原密码不变）', 400);
+      }
+    }
+
+    if (!name || name.length > 80) {
+      throw new UpstreamError('供应商名称不能为空且不能超过 80 个字符', 400);
+    }
+
+    const vendorActor = this.isVendor() ? this.meta?.vendor || null : null;
+    const validLevels = new Set(['agent', 'manager', 'standard']);
+    let level = String(input.level || '').trim().toLowerCase();
+    if (!validLevels.has(level)) {
+      level = 'standard';
+    }
+
+    let parentId = typeof input.parent_id === 'string' ? input.parent_id.trim() : '';
+    let settlementRate =
+      input.settlement_rate !== undefined && input.settlement_rate !== null && String(input.settlement_rate).trim() !== ''
+        ? String(input.settlement_rate).trim()
+        : '0';
+
+    if (vendorActor) {
+      if (vendorActor.level === 'standard') {
+        throw new UpstreamError('当前供应商为子供应商，无权管理下级供应商', 403);
+      }
+      if (!isUpdate) {
+        parentId = vendorActor.id;
+        if (vendorActor.level === 'manager') {
+          level = 'standard';
+        } else if (level === 'agent') {
+          level = 'manager';
+        }
+      } else {
+        parentId = parentId || vendorActor.id;
+        if (vendorActor.level === 'manager' && level === 'agent') {
+          level = 'standard';
+        }
+      }
+      settlementRate =
+        input.settlement_rate !== undefined && input.settlement_rate !== null && String(input.settlement_rate).trim() !== ''
+          ? String(input.settlement_rate).trim()
+          : '0';
+    } else if (level === 'agent') {
+      parentId = '';
+    }
+
+    return {
+      revision: Number(input.revision ?? 0),
+      username,
+      name,
+      password,
+      enabled: input.enabled !== undefined ? Boolean(input.enabled) : true,
+      level,
+      parent_id: parentId,
+      groups: this._normalizeVendorGroups(input.groups),
+      settlement_rate: settlementRate,
+    };
+  }
+
+  async listVendors({
+    page = 1,
+    limit = 20,
+    q = '',
+    team_id = '',
+    window = 'today',
+    provider = '',
+    include_usage = '1',
+  } = {}) {
+    await this.ensureAuthenticated();
+    const prefix = this.vendorsPrefix();
+    const listQs = this._buildQuery({ page, limit, q, team_id });
+    const usageQs = this._buildQuery({ window: window || 'today', provider });
+
+    const listReq = this.request(`${prefix}${listQs}`);
+    const usageReq =
+      include_usage === '1'
+        ? this.request(`${prefix}/usage-summary${usageQs}`).catch(() => null)
+        : Promise.resolve(null);
+
+    const [listRes, usageRes] = await Promise.all([listReq, usageReq]);
+
+    const items = Array.isArray(listRes?.items)
+      ? listRes.items
+      : Array.isArray(listRes)
+        ? listRes
+        : [];
+    const total = Number(listRes?.total ?? items.length);
+
+    const usageMap = {};
+    for (const row of usageRes?.items || []) {
+      if (row?.vendor_id) {
+        usageMap[row.vendor_id] = row;
+      }
+    }
+
+    return {
+      role: this.meta?.role || 'admin',
+      can_manage: this.canManageVendors(),
+      actor: this.isVendor() ? this.meta?.vendor || null : null,
+      page: Number(listRes?.page ?? page) || 1,
+      limit: Number(listRes?.limit ?? limit) || 20,
+      total,
+      currency: usageRes?.currency || 'USD',
+      usage_window: window || 'today',
+      totals: usageRes?.totals || null,
+      self_direct: usageRes?.self_direct || null,
+      team_options: Array.isArray(usageRes?.team_options) ? usageRes.team_options : [],
+      items: items.map((v) => ({
+        ...v,
+        usage: usageMap[v.id] || null,
+      })),
+    };
+  }
+
+  async createVendor(input = {}) {
+    await this.ensureAuthenticated();
+    const payload = this._buildVendorPayload(input, { isUpdate: false });
+    return this.request(this.vendorsPrefix(), {
+      method: 'POST',
+      body: payload,
+      timeoutMs: 25000,
+    });
+  }
+
+  async updateVendor(id, input = {}) {
+    await this.ensureAuthenticated();
+    if (!id) throw new UpstreamError('缺少供应商 ID', 400);
+    const payload = this._buildVendorPayload(input, { isUpdate: true });
+    return this.request(`${this.vendorsPrefix()}/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: payload,
+      timeoutMs: 25000,
+    });
+  }
+
+  async deleteVendor(id, { revision } = {}) {
+    await this.ensureAuthenticated();
+    if (!id) throw new UpstreamError('缺少供应商 ID', 400);
+    return this.request(`${this.vendorsPrefix()}/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      body: { revision: Number(revision ?? 0) },
+      timeoutMs: 25000,
     });
   }
 }
