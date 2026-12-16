@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>账号上号器 &amp; 数据大屏</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div class="container">
+    <header class="header">
+      <div class="header-left">
+        <div>
+          <h1>账号上号器</h1>
+          <p class="subtitle">自助上号 + 实时数据大屏 &amp; 账号列表</p>
+        </div>
+        <nav class="nav-pills" id="mainNav">
+          <button class="nav-pill active" type="button" data-view="uploader">上号器</button>
+          <button class="nav-pill" type="button" data-view="dashboard">数据大屏 &amp; 账号列表</button>
+        </nav>
+      </div>
+      <div id="statusBar" class="status-bar">
+        <span class="status-dot"></span>
+        <span id="statusText">正在检测上级连接...</span>
+        <button id="reconnectBtn" class="btn btn-secondary btn-sm" type="button">重连</button>
+      </div>
+    </header>
+
+    <div id="configWarn" class="alert warn hidden"></div>
+
+    <!-- ==================== 视图 1：上号器 ==================== -->
+    <div id="viewUploader" class="uploader-wrap">
+      <section class="card">
+        <div class="tabs" id="providerTabs">
+          <button class="tab-btn active" type="button" data-provider="codex">Codex</button>
+          <button class="tab-btn" type="button" data-provider="antigravity">Antigravity</button>
+          <button class="tab-btn" type="button" data-provider="claude">Claude</button>
+        </div>
+
+        <div class="subtabs" id="modeTabs"></div>
+
+        <!-- 通用基础信息 -->
+        <div class="grid-2">
+          <div class="form-group">
+            <label for="accountName">账号备注名（可选）</label>
+            <input id="accountName" type="text" placeholder="留空则由系统自动命名" />
+          </div>
+          <div class="form-group">
+            <label for="accountGroups">分组（可选，逗号分隔）</label>
+            <input id="accountGroups" type="text" list="groupSuggestions" placeholder="例如 default" />
+            <datalist id="groupSuggestions"></datalist>
+          </div>
+        </div>
+
+        <!-- 高级配置 -->
+        <details class="advanced">
+          <summary>高级选项（代理 / 模板 / 并发 / 启用状态）</summary>
+          <div class="advanced-body">
+            <div class="grid-2">
+              <div class="form-group">
+                <label for="concurrency">并发数（留空用默认）</label>
+                <input id="concurrency" type="number" min="1" placeholder="claude默认3 / 其他默认8" />
+              </div>
+              <div class="form-group">
+                <label for="proxyUrl">独立代理地址（可选）</label>
+                <input id="proxyUrl" type="text" placeholder="http://user:pass@host:port" />
+              </div>
+              <div class="form-group">
+                <label for="proxyPoolId">代理池 ID（可选）</label>
+                <input id="proxyPoolId" type="text" placeholder="留空使用 .env 默认值" />
+              </div>
+              <div class="form-group" id="policyTemplateWrap">
+                <label for="policyTemplateId">策略模板（Direct）</label>
+                <select id="policyTemplateId">
+                  <option value="">默认 / 不指定</option>
+                </select>
+              </div>
+              <div class="form-group" id="disguiseBundleWrap">
+                <label for="disguiseBundleId">伪装包（Direct / Admin）</label>
+                <select id="disguiseBundleId">
+                  <option value="">默认 / 不指定</option>
+                </select>
+              </div>
+              <div class="form-group hidden" id="containerTemplateWrap">
+                <label for="containerTemplateId">容器模板（Claude Bridge / Admin）</label>
+                <select id="containerTemplateId">
+                  <option value="">默认 / 不指定</option>
+                </select>
+              </div>
+            </div>
+            <label class="checkbox-row">
+              <input id="activateFlag" type="checkbox" checked />
+              <span>导入成功后立即启用账号（activate = true）</span>
+            </label>
+          </div>
+        </details>
+
+        <!-- 模式 1：单条 Direct Token / JSON 导入 -->
+        <div id="panelDirect" class="mode-panel">
+          <div class="form-group">
+            <label for="directMethod">导入方式</label>
+            <select id="directMethod"></select>
+          </div>
+          <div class="form-group hidden" id="accountUuidWrap">
+            <label for="accountUuid">Account UUID（setup_token 可选）</label>
+            <input id="accountUuid" type="text" placeholder="可选填写 account_uuid" />
+          </div>
+          <div class="form-group">
+            <label for="directToken">凭据内容（Token / Auth JSON）</label>
+            <textarea id="directToken" placeholder="请粘贴 Refresh Token 或 Auth JSON 内容"></textarea>
+          </div>
+          <button id="submitDirectBtn" class="btn btn-primary" type="button">提交上号</button>
+        </div>
+
+        <!-- 模式 2：批量 Direct 导入 -->
+        <div id="panelBatch" class="mode-panel hidden">
+          <div class="form-group">
+            <label for="batchMethod">批量导入方式</label>
+            <select id="batchMethod"></select>
+          </div>
+          <div class="form-group">
+            <label for="batchText">批量列表（每行一条）</label>
+            <textarea id="batchText" rows="8" placeholder="每行一条 Token，或使用 名称|Token、名称----Token 格式&#10;若选择 auth_json，支持每行一个 JSON 对象或直接粘贴 JSON 数组"></textarea>
+            <div class="hint" id="batchCountHint">当前已识别 0 条记录</div>
+          </div>
+          <button id="submitBatchBtn" class="btn btn-primary" type="button">开始批量导入</button>
+        </div>
+
+        <!-- 模式 3：OAuth 网页授权（Codex / Antigravity） -->
+        <div id="panelOauth" class="mode-panel hidden">
+          <div class="row">
+            <button id="oauthBeginBtn" class="btn btn-primary" type="button">1. 生成 OAuth 授权链接</button>
+            <button id="oauthCancelBtn" class="btn btn-danger hidden" type="button">取消当前授权</button>
+          </div>
+          <div id="oauthFlowBox" class="flow-box hidden">
+            <div><strong>请打开下方授权链接完成登录，并将浏览器最终跳转的回调链接（或授权码 Code）粘贴到下面：</strong></div>
+            <a id="oauthUrlLink" class="flow-url" href="#" target="_blank" rel="noopener noreferrer"></a>
+            <div class="row" style="margin-bottom: 10px;">
+              <button id="oauthCopyBtn" class="btn btn-secondary btn-sm" type="button">复制链接</button>
+              <span id="oauthExpireText" class="hint"></span>
+            </div>
+            <div class="form-group">
+              <label for="oauthCodeInput">2. 回调链接或授权码 (code)</label>
+              <input id="oauthCodeInput" type="text" placeholder="粘贴 http://localhost.../callback?code=... 或直接粘贴 code" />
+            </div>
+            <button id="oauthCompleteBtn" class="btn btn-primary" type="button">3. 提交完成上号</button>
+          </div>
+        </div>
+
+        <!-- 模式 4：Device Auth 设备码（Codex） -->
+        <div id="panelDevice" class="mode-panel hidden">
+          <div class="row">
+            <button id="deviceBeginBtn" class="btn btn-primary" type="button">1. 获取设备码</button>
+            <button id="deviceCancelBtn" class="btn btn-danger hidden" type="button">取消等待</button>
+          </div>
+          <div id="deviceFlowBox" class="flow-box hidden">
+            <div><strong>请打开验证链接并输入以下设备码：</strong></div>
+            <div id="deviceUserCode" class="device-code">----</div>
+            <a id="deviceUrlLink" class="flow-url" href="#" target="_blank" rel="noopener noreferrer"></a>
+            <div class="row">
+              <button id="deviceCopyCodeBtn" class="btn btn-secondary btn-sm" type="button">复制设备码</button>
+              <button id="devicePollNowBtn" class="btn btn-secondary btn-sm" type="button">立即检查一次</button>
+              <span id="devicePollStatus" class="hint">等待授权中...</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 模式 5：Claude 容器 OAuth 授权（Bridge） -->
+        <div id="panelClaudeContainerOauth" class="mode-panel hidden">
+          <div class="hint" style="margin-bottom: 10px;">
+            会先在上级系统创建一个 Claude 容器账号（bridge/container），然后发起容器 OAuth 登录流程。
+          </div>
+          <div class="row">
+            <button id="ccBeginBtn" class="btn btn-primary" type="button">1. 创建容器并获取授权链接</button>
+            <button id="ccCancelBtn" class="btn btn-danger hidden" type="button">取消登录流程</button>
+          </div>
+          <div id="ccFlowBox" class="flow-box hidden">
+            <div><strong>容器账号已创建（ID: <span id="ccAccountId"></span>），请打开下方链接授权并贴回回调/Code：</strong></div>
+            <a id="ccUrlLink" class="flow-url" href="#" target="_blank" rel="noopener noreferrer"></a>
+            <div class="row" style="margin-bottom: 10px;">
+              <button id="ccCopyBtn" class="btn btn-secondary btn-sm" type="button">复制链接</button>
+            </div>
+            <div class="form-group">
+              <label for="ccCodeInput">2. 授权码 / 回调内容</label>
+              <input id="ccCodeInput" type="text" placeholder="粘贴授权后的 code 或 code#state" />
+            </div>
+            <button id="ccSubmitBtn" class="btn btn-primary" type="button">3. 提交完成容器授权</button>
+          </div>
+        </div>
+
+        <!-- 模式 6：Claude 容器导入 RT（Bridge） -->
+        <div id="panelClaudeContainerRt" class="mode-panel hidden">
+          <div class="hint" style="margin-bottom: 10px;">
+            会先创建一个 Claude 容器账号（bridge/container），然后调用 <code>container-login/import-rt</code> 导入 Refresh Token。
+          </div>
+          <div class="form-group">
+            <label for="ccRtInput">Refresh Token</label>
+            <textarea id="ccRtInput" placeholder="粘贴 Claude Refresh Token"></textarea>
+          </div>
+          <div class="form-group">
+            <label for="ccScopesInput">Scopes（可选，空格或逗号分隔）</label>
+            <input id="ccScopesInput" type="text" placeholder="留空使用默认 scopes" />
+          </div>
+          <button id="ccImportRtBtn" class="btn btn-primary" type="button">创建容器并导入 RT</button>
+        </div>
+      </section>
+
+      <!-- 执行结果区 -->
+      <section id="resultCard" class="card hidden">
+        <div class="row" style="justify-content: space-between; margin-bottom: 8px;">
+          <strong>执行结果</strong>
+          <button id="clearResultBtn" class="btn btn-secondary btn-sm" type="button">清空</button>
+        </div>
+        <div id="resultContent"></div>
+      </section>
+    </div>
+
+    <!-- ==================== 视图 2：数据大屏 & 账号列表 ==================== -->
+    <div id="viewDashboard" class="hidden">
+      <div class="dash-toolbar">
+        <div class="row">
+          <select id="dashWindow">
+            <option value="today">今天 (today)</option>
+            <option value="1h">近 1 小时 (1h)</option>
+            <option value="6h">近 6 小时 (6h)</option>
+            <option value="yesterday">昨天 (yesterday)</option>
+          </select>
+          <select id="dashProvider">
+            <option value="">全部平台</option>
+            <option value="codex">Codex</option>
+            <option value="antigravity">Antigravity</option>
+            <option value="claude">Claude</option>
+          </select>
+          <button id="dashRefreshBtn" class="btn btn-primary btn-sm" type="button">刷新数据</button>
+          <label class="checkbox-row">
+            <input id="dashAutoRefresh" type="checkbox" />
+            <span>30s 自动刷新</span>
+          </label>
+        </div>
+        <div id="dashUpdatedAt" class="hint">尚未加载</div>
+      </div>
+
+      <!-- KPI 卡片 -->
+      <div class="kpi-grid" id="kpiGrid">
+        <div class="kpi-card">
+          <div class="kpi-label">账号总览</div>
+          <div class="kpi-value" id="kpiAccountsTotal">--</div>
+          <div class="kpi-sub" id="kpiAccountsSub">加载中...</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">实时吞吐 / 负载</div>
+          <div class="kpi-value" id="kpiThroughput">--</div>
+          <div class="kpi-sub" id="kpiThroughputSub">加载中...</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">周期请求 &amp; Token</div>
+          <div class="kpi-value" id="kpiRequests">--</div>
+          <div class="kpi-sub" id="kpiRequestsSub">加载中...</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">收益 &amp; 结算</div>
+          <div class="kpi-value" id="kpiRevenue">--</div>
+          <div class="kpi-sub" id="kpiRevenueSub">加载中...</div>
+        </div>
+      </div>
+
+      <!-- 池子 / 分组概览 -->
+      <section class="card hidden" id="poolOverviewCard">
+        <div class="card-title-row">
+          <h2>分组 / 账号池概览</h2>
+          <span class="hint" id="poolOverviewMeta"></span>
+        </div>
+        <div class="table-scroll">
+          <table class="result-table">
+            <thead>
+              <tr>
+                <th>分组 / 平台</th>
+                <th>可用 / 冷却</th>
+                <th>实时 RPM / TPM</th>
+                <th>进行中 / 并发</th>
+                <th>周期请求数</th>
+                <th>总 Token</th>
+                <th>预估金额</th>
+              </tr>
+            </thead>
+            <tbody id="poolOverviewBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- 账号列表 -->
+      <section class="card">
+        <div class="card-title-row">
+          <h2>账号列表</h2>
+          <span class="hint" id="accTotalMeta">共 0 个账号</span>
+        </div>
+
+        <div id="accActionAlert" class="alert hidden"></div>
+
+        <div class="filter-bar">
+          <input id="accSearch" type="text" placeholder="搜索名称 / 邮箱 / ID" />
+          <select id="accProviderFilter">
+            <option value="">全部平台</option>
+            <option value="codex">Codex</option>
+            <option value="antigravity">Antigravity</option>
+            <option value="claude">Claude</option>
+          </select>
+          <select id="accStatusFilter">
+            <option value="">全部状态</option>
+            <option value="ready">正常 (ready)</option>
+            <option value="paused">已暂停 (paused)</option>
+            <option value="needs_auth">需认证 (needs_auth)</option>
+            <option value="banned">已封禁 (banned)</option>
+          </select>
+          <input id="accGroupFilter" type="text" style="width: 140px;" placeholder="分组名" />
+          <select id="accLimitFilter">
+            <option value="20">20 条/页</option>
+            <option value="50">50 条/页</option>
+            <option value="100">100 条/页</option>
+          </select>
+          <button id="accQueryBtn" class="btn btn-secondary btn-sm" type="button">查询</button>
+        </div>
+
+        <div class="table-scroll">
+          <table class="result-table">
+            <thead>
+              <tr>
+                <th>账号</th>
+                <th>平台 / 类型</th>
+                <th>状态</th>
+                <th>实时配额 &amp; 负载</th>
+                <th>分组 &amp; 代理</th>
+                <th>今日 / 累计收益</th>
+                <th>快捷操作</th>
+              </tr>
+            </thead>
+            <tbody id="accTableBody">
+              <tr><td colspan="7" class="empty-state">切换到数据大屏后自动加载...</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="pagination">
+          <div id="accPageInfo">第 1 / 1 页</div>
+          <div class="row">
+            <button id="accPrevBtn" class="btn btn-secondary btn-sm" type="button" disabled>上一页</button>
+            <button id="accNextBtn" class="btn btn-secondary btn-sm" type="button" disabled>下一页</button>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

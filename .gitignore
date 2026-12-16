@@ -1,0 +1,4 @@
+node_modules/
+.env
+.session-cookie.json
+*.log

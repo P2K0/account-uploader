@@ -1,0 +1,57 @@
+# Account Uploader（账号上号器 & 数据大屏）
+
+面向渠道/客户的轻量化自助上号器与数据监控面板，通过 HTTP + Cookie 协议自动对接上游 `sub-club` 工作台。
+
+## 核心功能
+
+- **协议登录与长连接保活**
+  - 自动通过 `POST /api/admin-login` 登录并持久化 Session Cookie（`.session-cookie.json`）。
+  - 内置并发登录锁、遇到 `401` 自动重登并透明重试请求、支持定时探活保活。
+  - 根据 `GET /api/me` 自动识别 `vendor` / `admin` 角色并切换对应接口前缀。
+- **全平台 & 全方式上号器**
+  - **Codex**：`auth_json` / `refresh_token` / `mobile_refresh_token` / `manual_token` 单条与批量导入、OAuth 网页授权、Device Code 设备码自动轮询。
+  - **Antigravity**：`refresh_token` 单条与批量导入、OAuth 网页授权。
+  - **Claude**：容器 OAuth 授权（Bridge）、容器导入 RT（Bridge）、Direct Token（`setup_token` / `session_key` / `refresh_token`）单条与批量导入。
+- **数据大屏 & 账号列表**
+  - 账号总览 KPI、实时 RPM/TPM/并发负载、周期请求与 Token 统计、收益与结算汇总、分组/账号池概览（支持 30s 自动刷新）。
+  - 账号列表多维筛选（关键词/平台/状态/分组）、分页、实时用量进度条，支持单账号启停、刷新认证、测配额与归档删除。
+
+## 快速启动
+
+1. 安装依赖（Node.js 20+）：
+   ```powershell
+   npm install
+   # 若 PowerShell 禁用脚本，可使用 npm.cmd install
+   ```
+2. 复制环境变量模板并填入你的上游账号密码：
+   ```powershell
+   Copy-Item .env.example .env
+   ```
+   编辑 `.env`：
+   ```env
+   PORT=3000
+   UPSTREAM_BASE_URL=https://d1ogpuv0mrjjvp.cloudfront.net
+   UPSTREAM_USERNAME=你的登录名
+   UPSTREAM_PASSWORD=你的密码
+   ```
+3. 启动服务：
+   ```powershell
+   npm start
+   # 或 node src/server.js
+   ```
+4. 浏览器打开 `http://localhost:3000` 即可使用。
+
+## 目录结构
+
+```text
+.
+├── src/
+│   ├── server.js          # Express 服务端与 API 路由
+│   └── upstreamClient.js  # 上游 HTTP+Cookie 协议客户端与会话保活
+├── public/
+│   ├── index.html         # 单页应用入口（上号器 + 数据大屏）
+│   ├── app.js             # 前端交互逻辑
+│   └── style.css          # 界面样式
+├── .env.example           # 环境变量示例（不含敏感信息）
+└── package.json
+```
