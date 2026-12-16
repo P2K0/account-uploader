@@ -3,3 +3,4 @@ node_modules/
 .session-cookie.json
 .supplyhub-token.json
 *.log
+.account-uploader-tunnel.stop

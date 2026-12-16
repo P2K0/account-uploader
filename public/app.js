@@ -65,9 +65,12 @@ const state = {
 const $ = (id) => document.getElementById(id);
 
 async function apiFetch(url, opts = {}) {
+  const headers = new Headers(opts.headers);
+  if (!headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
+  headers.set('X-Account-Uploader-Request', '1');
   const res = await fetch(url, {
-    headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
     ...opts,
+    headers,
   });
   const json = await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }));
   if (!res.ok || !json.ok) {

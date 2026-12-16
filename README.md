@@ -48,6 +48,20 @@
    ```
 4. 浏览器打开 `http://localhost:3000` 即可使用。
 
+## 本机开发
+
+运行 `npm run dev` 后打开 `http://127.0.0.1:3001/`。开发实例只监听本机回环地址，浏览器访问无需网站登录。脚本直接调用开发 API 时需发送 `X-Account-Uploader-Request: 1` 请求头。可用 `.env` 中的 `DEV_PORT` 调整开发端口。运行 `npm test` 可验证开发免登录和穿透入口的认证行为。
+
+## Windows 内网穿透
+
+使用本机已有的 `cloudflared.exe` 建立 Cloudflare Quick Tunnel。项目监听 `127.0.0.1`，公网入口通过 HTTPS，浏览器使用用户名 `uploader` 和 `.env` 中的 `UPLOADER_TUNNEL_PASSWORD` 登录。此前在本机单独启动的实例需要先退出，给穿透实例腾出 `3000` 端口。
+
+1. 在项目目录运行 `node -p "require('node:crypto').randomBytes(32).toString('base64url')"`，将生成值写入 `.env` 的 `UPLOADER_TUNNEL_PASSWORD`。
+2. 用 PowerShell 运行 `./Start-AccountUploaderTunnel.ps1 -CloudflaredPath 'C:\path\to\cloudflared.exe'`。若 `cloudflared.exe` 已在 `PATH`，可省略路径参数。
+3. 从 `tunnel.stderr.log` 查看本次的 `https://...trycloudflare.com` 地址。Quick Tunnel 每次重建都会获得新网址。
+
+如果已注册本机的 `Account Uploader - Cloudflare Tunnel` 计划任务，可在任务计划程序中启动。运行 `./Start-AccountUploaderTunnel.ps1 -Stop` 会关闭上号器和隧道。使用程序直接调用受保护的 `/api` 时，还需发送 `X-Account-Uploader-Request: 1` 请求头。
+
 ## 目录结构
 
 ```text

@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import express from 'express';
 import path from 'node:path';
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { UpstreamClient, UpstreamError } from './upstreamClient.js';
 import { SupplyHubClient } from './supplyHubClient.js';
@@ -9,7 +10,15 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const publicDir = path.resolve(__dirname, '../public');
 
-const PORT = Number(process.env.PORT || 3000);
+const isDev = process.argv.includes('--dev', 2);
+const PORT = isDev ? Number(process.env.DEV_PORT || 3001) : Number(process.env.PORT || 3000);
+const tunnelPassword = process.env.UPLOADER_TUNNEL_PASSWORD || '';
+const tunnelEnabled = !isDev && (process.env.UPLOADER_TUNNEL_ENABLED === '1' || Boolean(tunnelPassword));
+const HOST = isDev || tunnelEnabled ? '127.0.0.1' : undefined;
+
+if (tunnelEnabled && !/^[A-Za-z0-9_-]{32,}$/.test(tunnelPassword)) {
+  throw new Error('UPLOADER_TUNNEL_PASSWORD must be a randomly generated base64url password of at least 32 characters.');
+}
 
 const upstream = new UpstreamClient({
   baseUrl: process.env.UPSTREAM_BASE_URL || 'https://d1ogpuv0mrjjvp.cloudfront.net',
@@ -31,6 +40,50 @@ const supplyHub = new SupplyHubClient({
 });
 
 const app = express();
+
+if (isDev) {
+  app.use((req, res, next) => {
+    if (!/^(?:127\.0\.0\.1|localhost)(?::\d+)?$/i.test(req.get('Host') || '')) {
+      return res.sendStatus(403);
+    }
+    res.set('Content-Security-Policy', "frame-ancestors 'none'");
+    return next();
+  });
+}
+
+if (tunnelEnabled) {
+  const expected = createHash('sha256').update(`uploader:${tunnelPassword}`).digest();
+
+  app.use((req, res, next) => {
+    res.set('Cache-Control', 'private, no-store');
+    res.set('Content-Security-Policy', "frame-ancestors 'none'");
+
+    if (req.get('X-Forwarded-Proto') === 'http') {
+      return res.sendStatus(403);
+    }
+
+    const credentials = /^Basic ([A-Za-z0-9+/]+={0,2})$/i.exec(req.get('Authorization') || '');
+    if (credentials) {
+      const received = createHash('sha256').update(Buffer.from(credentials[1], 'base64')).digest();
+      if (timingSafeEqual(received, expected)) {
+        return next();
+      }
+    }
+
+    return res.set('WWW-Authenticate', 'Basic realm="Account Uploader", charset="UTF-8"').sendStatus(401);
+  });
+}
+
+if (isDev || tunnelEnabled) {
+  // A browser cannot attach this header to a cross-origin request without CORS approval.
+  app.use('/api', (req, res, next) => {
+    if (req.get('X-Account-Uploader-Request') !== '1') {
+      return res.status(403).json({ ok: false, error: '缺少请求来源标记' });
+    }
+    return next();
+  });
+}
+
 app.use(express.json({ limit: '10mb' }));
 app.use(express.static(publicDir));
 
@@ -518,8 +571,8 @@ app.use((err, _req, res, _next) => {
   });
 });
 
-app.listen(PORT, async () => {
-  console.log(`[server] Account uploader listening on http://localhost:${PORT}`);
+app.listen({ port: PORT, host: HOST }, async () => {
+  console.log(`[server] Account uploader listening on http://${HOST || 'localhost'}:${PORT}`);
 
   if (!upstream.isConfigured()) {
     console.warn('[server] UPSTREAM_USERNAME / UPSTREAM_PASSWORD not configured in .env yet.');
