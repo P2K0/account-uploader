@@ -1,6 +1,12 @@
 node_modules/
+dist/
+.turbo/
+state/
+*.tsbuildinfo
 .env
+.env.local
 .session-cookie.json
 .supplyhub-token.json
 *.log
 .account-uploader-tunnel.stop
+.idea/

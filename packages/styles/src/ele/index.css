@@ -1,0 +1,604 @@
+.el-card {
+  --el-card-border-radius: var(--radius) !important;
+}
+
+.form-valid-error {
+  /** select 选择器的样式 */
+  .el-select .el-select__wrapper {
+    box-shadow: 0 0 0 1px var(--el-color-danger) inset;
+  }
+
+  /** input 选择器的样式 */
+  .el-input .el-input__wrapper {
+    box-shadow: 0 0 0 1px var(--el-color-danger) inset;
+  }
+
+  /** radio和checkbox 选择器的样式 */
+  .el-radio .el-radio__inner,
+  .el-checkbox .el-checkbox__inner {
+    border: 1px solid var(--el-color-danger);
+  }
+
+  .el-checkbox-button .el-checkbox-button__inner,
+  .el-radio-button .el-radio-button__inner {
+    border: 1px solid var(--el-color-danger);
+  }
+
+  .el-checkbox-button:first-child .el-checkbox-button__inner,
+  .el-radio-button:first-child .el-radio-button__inner {
+    border-left: 1px solid var(--el-color-danger);
+  }
+
+  .el-checkbox-button:not(:first-child) .el-checkbox-button__inner,
+  .el-radio-button:not(:first-child) .el-radio-button__inner {
+    border-left: none;
+  }
+
+  .el-textarea .el-textarea__inner {
+    border: 1px solid var(--el-color-danger);
+  }
+}
+
+/* 隔离表格固定列/表头/边框的局部堆叠上下文，避免穿透页面浮层或布局框架 */
+.el-table {
+  isolation: isolate;
+}
+
+/* 局部容器 v-loading 遮罩高于表格固定列(2~3)，但严格低于顶栏/侧边栏(200) */
+html .el-loading-mask:not(.is-fullscreen) {
+  z-index: 90;
+}
+
+/* 全屏 loading 遮罩覆盖弹窗与内嵌下拉，但低于全局 Toast/Notification */
+html .el-loading-mask.is-fullscreen {
+  z-index: var(--fullscreen-loading-z-index, 2800);
+}
+
+/* 全局轻提示与通知始终位于最高层级，避免被后打开的 ElDialog/ElDrawer 或遮罩覆盖 */
+html .el-message,
+html .el-notification {
+  z-index: var(--toast-z-index, 3000) !important;
+}
+
+@layer components {
+  /*
+   * 1. 消除网格与带 gap 的弹性容器中 Element Plus 默认 .el-button + .el-button 的 12px 左外边距，
+   *    避免多列网格（如 2x2 操作按钮）或 flex-wrap 换行后第二行首按钮右移错位。
+   */
+  :where(.grid, [class*='gap-']) > .el-button + .el-button {
+    margin-left: 0;
+  }
+
+  /* 网格单元内的下拉触发器自动撑满列宽，与同行按钮严格等宽对齐 */
+  .grid > .el-dropdown {
+    display: flex;
+    width: 100%;
+  }
+
+  .grid > .el-dropdown > .el-button {
+    width: 100%;
+  }
+
+  /*
+   * 2. 提升全局 ElTag 在浅色/深色主题下的文字对比度、字重与边框清晰度
+   */
+  .el-tag {
+    max-width: 100%;
+    font-weight: 500;
+  }
+
+  .el-tag .el-tag__content {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .el-tag.el-tag--primary {
+    --el-tag-text-color: #1d4ed8;
+    --el-tag-bg-color: #eff6ff;
+    --el-tag-border-color: #bfdbfe;
+    --el-tag-hover-color: #1d4ed8;
+  }
+
+  .el-tag.el-tag--success {
+    --el-tag-text-color: #15803d;
+    --el-tag-bg-color: #f0fdf4;
+    --el-tag-border-color: #bbf7d0;
+    --el-tag-hover-color: #15803d;
+  }
+
+  .el-tag.el-tag--warning {
+    --el-tag-text-color: #b45309;
+    --el-tag-bg-color: #fffbeb;
+    --el-tag-border-color: #fde68a;
+    --el-tag-hover-color: #b45309;
+  }
+
+  .el-tag.el-tag--danger,
+  .el-tag.el-tag--error {
+    --el-tag-text-color: #be123c;
+    --el-tag-bg-color: #fff1f2;
+    --el-tag-border-color: #fecdd3;
+    --el-tag-hover-color: #be123c;
+  }
+
+  .el-tag.el-tag--info {
+    --el-tag-text-color: #475569;
+    --el-tag-bg-color: #f1f5f9;
+    --el-tag-border-color: #cbd5e1;
+    --el-tag-hover-color: #334155;
+  }
+
+  /* Plain 标签：白底 + 清晰语义边框 + 高对比文字 */
+  .el-tag.el-tag--plain,
+  .el-tag.el-tag--plain.el-tag--primary {
+    --el-tag-text-color: #1d4ed8;
+    --el-tag-bg-color: #ffffff;
+    --el-tag-border-color: #93c5fd;
+  }
+
+  .el-tag.el-tag--plain.el-tag--success {
+    --el-tag-text-color: #15803d;
+    --el-tag-bg-color: #ffffff;
+    --el-tag-border-color: #86efac;
+  }
+
+  .el-tag.el-tag--plain.el-tag--warning {
+    --el-tag-text-color: #b45309;
+    --el-tag-bg-color: #ffffff;
+    --el-tag-border-color: #fcd34d;
+  }
+
+  .el-tag.el-tag--plain.el-tag--danger,
+  .el-tag.el-tag--plain.el-tag--error {
+    --el-tag-text-color: #be123c;
+    --el-tag-bg-color: #ffffff;
+    --el-tag-border-color: #fda4af;
+  }
+
+  .el-tag.el-tag--plain.el-tag--info {
+    --el-tag-text-color: #475569;
+    --el-tag-bg-color: #ffffff;
+    --el-tag-border-color: #cbd5e1;
+  }
+
+  /* Dark 实底标签：饱和实色底 + 纯白字 */
+  .el-tag.el-tag--dark,
+  .el-tag.el-tag--dark.el-tag--primary {
+    --el-tag-text-color: #ffffff;
+    --el-tag-bg-color: #2563eb;
+    --el-tag-border-color: #2563eb;
+  }
+
+  .el-tag.el-tag--dark.el-tag--success {
+    --el-tag-text-color: #ffffff;
+    --el-tag-bg-color: #16a34a;
+    --el-tag-border-color: #16a34a;
+  }
+
+  .el-tag.el-tag--dark.el-tag--warning {
+    --el-tag-text-color: #ffffff;
+    --el-tag-bg-color: #d97706;
+    --el-tag-border-color: #d97706;
+  }
+
+  .el-tag.el-tag--dark.el-tag--danger,
+  .el-tag.el-tag--dark.el-tag--error {
+    --el-tag-text-color: #ffffff;
+    --el-tag-bg-color: #e11d48;
+    --el-tag-border-color: #e11d48;
+  }
+
+  .el-tag.el-tag--dark.el-tag--info {
+    --el-tag-text-color: #ffffff;
+    --el-tag-bg-color: #475569;
+    --el-tag-border-color: #475569;
+  }
+
+  /* 深色主题下的 ElTag 适配 */
+  .dark .el-tag.el-tag--primary:not(.el-tag--dark) {
+    --el-tag-text-color: #93c5fd;
+    --el-tag-bg-color: rgba(59, 130, 246, 0.16);
+    --el-tag-border-color: rgba(96, 165, 250, 0.42);
+  }
+
+  .dark .el-tag.el-tag--success:not(.el-tag--dark) {
+    --el-tag-text-color: #86efac;
+    --el-tag-bg-color: rgba(34, 197, 94, 0.16);
+    --el-tag-border-color: rgba(74, 222, 128, 0.42);
+  }
+
+  .dark .el-tag.el-tag--warning:not(.el-tag--dark) {
+    --el-tag-text-color: #fcd34d;
+    --el-tag-bg-color: rgba(245, 158, 11, 0.16);
+    --el-tag-border-color: rgba(251, 191, 36, 0.42);
+  }
+
+  .dark .el-tag.el-tag--danger:not(.el-tag--dark),
+  .dark .el-tag.el-tag--error:not(.el-tag--dark) {
+    --el-tag-text-color: #fda4af;
+    --el-tag-bg-color: rgba(244, 63, 94, 0.16);
+    --el-tag-border-color: rgba(251, 113, 133, 0.42);
+  }
+
+  .dark .el-tag.el-tag--info:not(.el-tag--dark) {
+    --el-tag-text-color: #cbd5e1;
+    --el-tag-bg-color: rgba(148, 163, 184, 0.16);
+    --el-tag-border-color: rgba(148, 163, 184, 0.38);
+  }
+
+  .dark .el-tag.el-tag--plain:not(.el-tag--dark) {
+    --el-tag-bg-color: rgba(15, 23, 42, 0.45);
+  }
+
+  /*
+   * 3. 提升全局 ElButton（尤其是 plain / link / disabled 状态）的可读性与边框对比度
+   */
+  .el-button {
+    --el-button-font-weight: 500;
+  }
+
+  .el-button.is-plain:not(
+      .el-button--primary,
+      .el-button--success,
+      .el-button--warning,
+      .el-button--danger,
+      .el-button--info
+    ) {
+    --el-button-text-color: #334155;
+    --el-button-bg-color: #ffffff;
+    --el-button-border-color: #cbd5e1;
+    --el-button-hover-text-color: #1d4ed8;
+    --el-button-hover-bg-color: #eff6ff;
+    --el-button-hover-border-color: #93c5fd;
+  }
+
+  .el-button--primary.is-plain {
+    --el-button-text-color: #1d4ed8;
+    --el-button-bg-color: #eff6ff;
+    --el-button-border-color: #93c5fd;
+    --el-button-hover-text-color: #ffffff;
+    --el-button-hover-bg-color: #2563eb;
+    --el-button-hover-border-color: #2563eb;
+  }
+
+  .el-button--success.is-plain {
+    --el-button-text-color: #15803d;
+    --el-button-bg-color: #f0fdf4;
+    --el-button-border-color: #86efac;
+    --el-button-hover-text-color: #ffffff;
+    --el-button-hover-bg-color: #16a34a;
+    --el-button-hover-border-color: #16a34a;
+  }
+
+  .el-button--warning.is-plain {
+    --el-button-text-color: #b45309;
+    --el-button-bg-color: #fffbeb;
+    --el-button-border-color: #fcd34d;
+    --el-button-hover-text-color: #ffffff;
+    --el-button-hover-bg-color: #d97706;
+    --el-button-hover-border-color: #d97706;
+  }
+
+  .el-button--danger.is-plain {
+    --el-button-text-color: #be123c;
+    --el-button-bg-color: #fff1f2;
+    --el-button-border-color: #fda4af;
+    --el-button-hover-text-color: #ffffff;
+    --el-button-hover-bg-color: #e11d48;
+    --el-button-hover-border-color: #e11d48;
+  }
+
+  .el-button--info.is-plain {
+    --el-button-text-color: #475569;
+    --el-button-bg-color: #f8fafc;
+    --el-button-border-color: #cbd5e1;
+    --el-button-hover-text-color: #ffffff;
+    --el-button-hover-bg-color: #475569;
+    --el-button-hover-border-color: #475569;
+  }
+
+  /* Link / Text 语义按钮在浅色背景下同样保持清晰可读 */
+  .el-button--primary.is-link,
+  .el-button--primary.is-text {
+    --el-button-text-color: #1d4ed8;
+  }
+
+  .el-button--success.is-link,
+  .el-button--success.is-text {
+    --el-button-text-color: #15803d;
+  }
+
+  .el-button--warning.is-link,
+  .el-button--warning.is-text {
+    --el-button-text-color: #b45309;
+  }
+
+  .el-button--danger.is-link,
+  .el-button--danger.is-text {
+    --el-button-text-color: #be123c;
+  }
+
+  /* 禁用态 plain 按钮：统一为清晰可读的中性灰阶，既能看清文字又能明确识别禁用态 */
+  .el-button.is-plain.is-disabled,
+  .el-button.is-plain.is-disabled:hover,
+  .el-button.is-plain.is-disabled:focus,
+  .el-button.is-plain.is-disabled:active {
+    color: #94a3b8;
+    background-color: #f8fafc;
+    border-color: #e2e8f0;
+  }
+
+  /* 深色主题下的 Plain / Link / Disabled 按钮适配 */
+  .dark
+    .el-button.is-plain:not(
+      .el-button--primary,
+      .el-button--success,
+      .el-button--warning,
+      .el-button--danger,
+      .el-button--info
+    ) {
+    --el-button-text-color: #e2e8f0;
+    --el-button-bg-color: rgba(30, 41, 59, 0.55);
+    --el-button-border-color: rgba(148, 163, 184, 0.36);
+    --el-button-hover-text-color: #93c5fd;
+    --el-button-hover-bg-color: rgba(59, 130, 246, 0.22);
+    --el-button-hover-border-color: rgba(96, 165, 250, 0.52);
+  }
+
+  .dark .el-button--primary.is-plain {
+    --el-button-text-color: #93c5fd;
+    --el-button-bg-color: rgba(59, 130, 246, 0.16);
+    --el-button-border-color: rgba(96, 165, 250, 0.42);
+    --el-button-hover-text-color: #ffffff;
+    --el-button-hover-bg-color: #2563eb;
+    --el-button-hover-border-color: #2563eb;
+  }
+
+  .dark .el-button--success.is-plain {
+    --el-button-text-color: #86efac;
+    --el-button-bg-color: rgba(34, 197, 94, 0.16);
+    --el-button-border-color: rgba(74, 222, 128, 0.42);
+    --el-button-hover-text-color: #ffffff;
+    --el-button-hover-bg-color: #16a34a;
+    --el-button-hover-border-color: #16a34a;
+  }
+
+  .dark .el-button--warning.is-plain {
+    --el-button-text-color: #fcd34d;
+    --el-button-bg-color: rgba(245, 158, 11, 0.16);
+    --el-button-border-color: rgba(251, 191, 36, 0.42);
+    --el-button-hover-text-color: #ffffff;
+    --el-button-hover-bg-color: #d97706;
+    --el-button-hover-border-color: #d97706;
+  }
+
+  .dark .el-button--danger.is-plain {
+    --el-button-text-color: #fda4af;
+    --el-button-bg-color: rgba(244, 63, 94, 0.16);
+    --el-button-border-color: rgba(251, 113, 133, 0.42);
+    --el-button-hover-text-color: #ffffff;
+    --el-button-hover-bg-color: #e11d48;
+    --el-button-hover-border-color: #e11d48;
+  }
+
+  .dark .el-button--info.is-plain {
+    --el-button-text-color: #cbd5e1;
+    --el-button-bg-color: rgba(148, 163, 184, 0.14);
+    --el-button-border-color: rgba(148, 163, 184, 0.36);
+    --el-button-hover-text-color: #ffffff;
+    --el-button-hover-bg-color: #475569;
+    --el-button-hover-border-color: #475569;
+  }
+
+  .dark .el-button--primary.is-link,
+  .dark .el-button--primary.is-text {
+    --el-button-text-color: #60a5fa;
+  }
+
+  .dark .el-button--success.is-link,
+  .dark .el-button--success.is-text {
+    --el-button-text-color: #4ade80;
+  }
+
+  .dark .el-button--warning.is-link,
+  .dark .el-button--warning.is-text {
+    --el-button-text-color: #fbbf24;
+  }
+
+  .dark .el-button--danger.is-link,
+  .dark .el-button--danger.is-text {
+    --el-button-text-color: #fb7185;
+  }
+
+  .dark .el-button.is-plain.is-disabled,
+  .dark .el-button.is-plain.is-disabled:hover,
+  .dark .el-button.is-plain.is-disabled:focus,
+  .dark .el-button.is-plain.is-disabled:active {
+    color: #64748b;
+    background-color: rgba(30, 41, 59, 0.32);
+    border-color: rgba(100, 116, 139, 0.28);
+  }
+}
+
+/* ==========================================================================
+ * 4. 移动端与多尺寸屏幕全局自适应规则（320px ~ 767px）
+ * ========================================================================== */
+@media (max-width: 767px) {
+  /* 卡片内边距适当收紧，为小屏留出更多数据可视空间 */
+  .el-card {
+    --el-card-padding: 12px;
+  }
+
+  .el-card__header {
+    padding: 10px 12px;
+  }
+
+  .el-card__body {
+    padding: 12px;
+  }
+
+  /* 所有 ElDialog 防止固定像素宽度在小屏下横向溢出 */
+  .el-dialog {
+    width: calc(100vw - 24px) !important;
+    max-width: calc(100vw - 24px) !important;
+    margin-top: 6vh !important;
+    margin-bottom: 6vh !important;
+  }
+
+  .el-dialog__header {
+    padding: 14px 16px 10px;
+  }
+
+  .el-dialog__body {
+    max-height: calc(88vh - 130px);
+    padding: 12px 16px;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .el-dialog__footer {
+    padding: 10px 16px 14px;
+  }
+
+  /* 抽屉在小屏下不超出视口，并优化内边距 */
+  .el-drawer.ltr,
+  .el-drawer.rtl {
+    max-width: 100vw !important;
+  }
+
+  .el-drawer__header {
+    padding: 14px 14px 0;
+    margin-bottom: 12px;
+  }
+
+  .el-drawer__body {
+    padding: 12px 14px;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  /* 确认弹窗、气泡卡片、通知与下拉弹层限制在视口内 */
+  .el-message-box {
+    width: calc(100vw - 24px) !important;
+    max-width: calc(100vw - 24px) !important;
+  }
+
+  .el-popover.el-popper {
+    max-width: calc(100vw - 16px) !important;
+  }
+
+  .el-select-dropdown {
+    max-width: calc(100vw - 24px) !important;
+  }
+
+  .el-notification {
+    right: 12px !important;
+    width: calc(100vw - 24px) !important;
+    max-width: 340px !important;
+  }
+
+  /* 表格移动端横向触控滚动更顺滑，略收紧单元格内边距 */
+  .el-table__body-wrapper,
+  .el-scrollbar__wrap {
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .el-table .cell {
+    padding-right: 8px;
+    padding-left: 8px;
+  }
+
+  /* 分页条在窄屏允许自动折行并居中 */
+  .el-pagination {
+    flex-wrap: wrap;
+    row-gap: 6px;
+    justify-content: center;
+  }
+
+  /* 选项卡头部防止撑破父容器 */
+  .el-tabs {
+    max-width: 100%;
+  }
+
+  .el-tabs__item {
+    padding: 0 12px;
+  }
+}
+
+@media (max-width: 639px) {
+  /* 640px 以下抽屉全宽铺满，避免半截留白挤压内容 */
+  .el-drawer.ltr,
+  .el-drawer.rtl {
+    width: 100vw !important;
+  }
+
+  /* 弹窗内表单自动切换为上下堆叠，避免固定 label-width 挤压输入框 */
+  .el-dialog .el-form:not(.el-form--inline) .el-form-item {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .el-dialog .el-form:not(.el-form--inline) .el-form-item__label {
+    width: auto !important;
+    height: auto;
+    padding-right: 0;
+    margin-bottom: 4px;
+    line-height: 1.4;
+    justify-content: flex-start;
+    text-align: left;
+  }
+
+  .el-dialog .el-form:not(.el-form--inline) .el-form-item__content {
+    margin-left: 0 !important;
+  }
+
+  /* 按钮型单选组在小屏下允许自动换行，避免横向撑破卡片 */
+  .el-radio-group {
+    flex-wrap: wrap;
+    row-gap: 6px;
+    max-width: 100%;
+  }
+
+  .el-radio-button__inner {
+    border-left: var(--el-border) !important;
+  }
+
+  /* 描述列表在小屏下避免长字段横向撑破 */
+  .el-descriptions__body .el-descriptions__table {
+    table-layout: fixed;
+    width: 100%;
+  }
+
+  .el-descriptions__label,
+  .el-descriptions__content {
+    word-break: break-word;
+  }
+}
+
+@media (max-width: 479px) {
+  /* 320px~479px 超小屏进一步收紧间距 */
+  .el-card {
+    --el-card-padding: 10px;
+  }
+
+  .el-card__header {
+    padding: 10px;
+  }
+
+  .el-card__body {
+    padding: 10px;
+  }
+
+  .el-dialog {
+    width: calc(100vw - 16px) !important;
+    max-width: calc(100vw - 16px) !important;
+  }
+
+  .el-dialog__body {
+    padding: 10px 12px;
+  }
+
+  .el-tabs__item {
+    padding: 0 10px;
+    font-size: 13px;
+  }
+}
