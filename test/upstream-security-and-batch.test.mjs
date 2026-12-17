@@ -6,6 +6,7 @@ import { UpstreamService } from '../apps/server/dist/upstream/upstream.service.j
 import { AccountsController } from '../apps/server/dist/upstream/accounts.controller.js';
 import { ProxiesController } from '../apps/server/dist/upstream/proxies.controller.js';
 import { VendorsController } from '../apps/server/dist/upstream/vendors.controller.js';
+import { OnboardController } from '../apps/server/dist/upstream/onboard.controller.js';
 import { AuthService } from '../apps/server/dist/auth/auth.service.js';
 import { authSessionStorage } from '../apps/server/dist/auth/auth-context.js';
 
@@ -238,7 +239,28 @@ test('AccountsController 归档列表、批量归档与更换代理协议对接�
   service.ensureAuthenticated = async () => service.meta;
   service.request = async (apiPath, opts = {}) => {
     if (apiPath.startsWith('/vendor/archived-accounts?')) {
-      return { items: [{ id: 'arch-1' }], summary: { total_cost: 12.5 }, total: 1, page: 1, limit: 20 };
+      return {
+        items: [
+          { id: 'arch-1' },
+          {
+            account: {
+              id: 'arch-2',
+              name: 'Archived Two',
+              email: 'arch2@example.com',
+              provider: 'antigravity',
+              archived_at: '2026-12-17T10:00:00Z',
+            },
+            billing: {
+              requests: 42,
+              estimated_amount: '12.5000',
+            },
+          },
+        ],
+        summary: { total_cost: 12.5 },
+        total: 2,
+        page: 1,
+        limit: 20,
+      };
     }
     if (apiPath === '/vendor/accounts/bulk-archive') {
       assert.equal(opts.method, 'POST');
@@ -253,7 +275,13 @@ test('AccountsController 归档列表、批量归档与更换代理协议对接�
 
   const archivedVendor = await controller.listArchivedAccounts({});
   assert.equal(archivedVendor.ok, true);
-  assert.equal(archivedVendor.data.items.length, 1);
+  assert.equal(archivedVendor.data.items.length, 2);
+  assert.equal(archivedVendor.data.items[0].id, 'arch-1');
+  assert.equal(archivedVendor.data.items[1].id, 'arch-2');
+  assert.equal(archivedVendor.data.items[1].email, 'arch2@example.com');
+  assert.equal(archivedVendor.data.items[1].provider, 'antigravity');
+  assert.equal(archivedVendor.data.items[1].requests, 42);
+  assert.equal(archivedVendor.data.items[1].estimated_amount, '12.5000');
   assert.deepEqual(archivedVendor.data.summary, { total_cost: 12.5 });
 
   const bulkArchiveRes = await controller.batchArchive({
@@ -435,4 +463,162 @@ test('AuthService 与 UpstreamService 支持管理员与供应商多会话隔离
   authService.logout(vendorLogin.accessToken);
   assert.equal(authService.getSession(vendorLogin.accessToken), null);
   assert.ok(authService.getSession(adminLogin.accessToken));
+});
+
+test('listVendors normalizes nested subtree usage metrics from upstream usage-summary', async () => {
+  const upstream = new UpstreamService(createSilentLogger());
+  upstream.ensureAuthenticated = async () => true;
+  upstream.request = async (apiPath) => {
+    if (apiPath.startsWith('/admin/vendors/usage-summary')) {
+      return {
+        currency: 'USD',
+        totals: {
+          requests: 5360,
+          active_accounts: 21,
+          estimated_amount: '228.32258',
+          vendor_amount: '0',
+        },
+        items: [
+          {
+            vendor_id: 'v_1',
+            total_accounts: 0,
+            direct_accounts: 0,
+            subtree: {
+              requests: 5360,
+              succeeded_requests: 5245,
+              active_accounts: 21,
+              input_tokens: 16816760,
+              output_tokens: 8851469,
+              cache_read_tokens: 39889078,
+              cache_write_tokens: 0,
+              estimated_amount: '228.32258',
+              vendor_amount: '0',
+            },
+          },
+        ],
+      };
+    }
+    return {
+      total: 1,
+      page: 1,
+      limit: 20,
+      items: [{ id: 'v_1', name: '子商一', username: 'sub1', enabled: true }],
+    };
+  };
+
+  const res = await upstream.listVendors({ window: 'today', provider: 'antigravity' });
+  assert.equal(res.items.length, 1);
+  assert.equal(res.items[0].accounts_count, 21);
+  assert.equal(res.items[0].usage.accounts_count, 21);
+  assert.equal(res.items[0].usage.requests, 5360);
+  assert.equal(res.items[0].usage.estimated_amount, '228.32258');
+  assert.equal(res.items[0].usage.vendor_amount, '0');
+  assert.equal(res.totals.requests, 5360);
+});
+
+test('UpstreamService 透传 start_date/end_date 并在无自定义日期时回退预设 window', async () => {
+  const upstream = new UpstreamService(createSilentLogger());
+  upstream.ensureAuthenticated = async () => true;
+  upstream.isVendor = () => true;
+  const requestedPaths = [];
+  upstream.request = async (apiPath) => {
+    requestedPaths.push(apiPath);
+    return { items: [], total: 0 };
+  };
+
+  await upstream.getDashboard({
+    provider: 'antigravity',
+    start_date: '2026-12-01',
+    end_date: '2026-12-10',
+  });
+  await upstream.getUsageOverview({
+    provider: 'antigravity',
+    window: '7d',
+  });
+  await upstream.listVendors({
+    provider: 'antigravity',
+    start_date: '2026-12-05',
+    end_date: '2026-12-12',
+  });
+
+  assert.ok(requestedPaths.some((p) => p.includes('/vendor/pool-overview?start_date=2026-12-01&end_date=2026-12-10')));
+  assert.ok(requestedPaths.some((p) => p.includes('/vendor/metrics?start_date=2026-12-01&end_date=2026-12-10')));
+  assert.ok(requestedPaths.some((p) => p.includes('/vendor/metrics?window=7d&provider=antigravity')));
+  assert.ok(requestedPaths.some((p) => p.includes('/vendor/vendors/usage-summary?start_date=2026-12-05&end_date=2026-12-12')));
+});
+
+test('UpstreamService 在 dev-bypass 会话下回退全局上游会话，不抛出 401', async () => {
+  const upstream = new UpstreamService(createSilentLogger());
+  upstream.cookies.set('sid', 'global-sid');
+  upstream.meta = { role: 'vendor', vendor: { groups: ['反重力蒸馏'] } };
+
+  const devBypassSession = {
+    token: 'dev-bypass',
+    username: 'dev-admin',
+    role: 'admin',
+    vendorLevel: null,
+    canManageVendors: true,
+    meta: {},
+    cookies: new Map(),
+    lastLoginAt: new Date().toISOString(),
+    lastActiveAt: Date.now(),
+  };
+
+  const meta = await authSessionStorage.run(devBypassSession, () => upstream.ensureAuthenticated());
+  assert.equal(meta.role, 'vendor');
+  assert.equal(upstream.isVendor(), true);
+});
+
+test('OnboardController 与 UpstreamService.oauthBegin/Complete 在供应商未传分组时回退供应商分配分组', async () => {
+  const upstream = new UpstreamService(createSilentLogger());
+  upstream.ensureAuthenticated = async () => ({ role: 'vendor', vendor: { groups: ['反重力蒸馏'] } });
+  upstream.meta = { role: 'vendor', vendor: { groups: ['反重力蒸馏'] } };
+
+  const requests = [];
+  upstream.request = async (apiPath, opts = {}) => {
+    requests.push({ apiPath, method: opts.method, body: opts.body });
+    if (apiPath.endsWith('/onboard/oauth/begin')) {
+      return {
+        id: 'onboard_123',
+        authorize_url: 'https://accounts.google.com/o/oauth2/v2/auth?state=abc',
+        status: 'pending',
+      };
+    }
+    if (apiPath.endsWith('/onboard/oauth/onboard_123/complete')) {
+      return { id: 'acct_123', name: 'test@example.com' };
+    }
+    return { cancelled: true };
+  };
+
+  const controller = new OnboardController(upstream);
+  const beginRes = await controller.oauthBegin({ provider: 'antigravity', groups: '' });
+  assert.equal(beginRes.ok, true);
+  assert.equal(beginRes.data.id, 'onboard_123');
+  assert.equal(beginRes.data.authorize_url, 'https://accounts.google.com/o/oauth2/v2/auth?state=abc');
+  assert.equal(requests[0].apiPath, '/vendor/accounts/onboard/oauth/begin');
+  assert.deepEqual(requests[0].body.groups, ['反重力蒸馏']);
+
+  const completeRes = await controller.oauthComplete('onboard_123', {
+    provider: 'antigravity',
+    groups: '',
+    code: 'code_xyz',
+  });
+  assert.equal(completeRes.ok, true);
+  assert.equal(requests[1].apiPath, '/vendor/accounts/onboard/oauth/onboard_123/complete');
+  assert.deepEqual(requests[1].body.groups, ['反重力蒸馏']);
+  assert.equal(requests[1].body.code, 'code_xyz');
+});
+
+test('UpstreamService.extractErrorMessage 对 device_auth_unsupported 与 vendor_forbidden 返回中文提示', () => {
+  const upstream = new UpstreamService(createSilentLogger());
+  const deviceMsg = upstream.extractErrorMessage(
+    { error: { type: 'device_auth_unsupported', message: 'authorization provider did not complete the operation' } },
+    400,
+  );
+  const scopeMsg = upstream.extractErrorMessage(
+    { error: { type: 'vendor_forbidden', message: 'vendor operation exceeds assigned scope' } },
+    403,
+  );
+  assert.ok(deviceMsg.includes('暂不支持设备码授权'));
+  assert.ok(scopeMsg.includes('超出当前供应商已分配的权限或分组范围'));
 });
