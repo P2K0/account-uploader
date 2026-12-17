@@ -16,7 +16,7 @@ async function startServer(t, args = []) {
   const { port } = socket.address();
   await new Promise((resolve, reject) => socket.close((error) => error ? reject(error) : resolve()));
 
-  const server = spawn(process.execPath, ['src/server.js', ...args], {
+  const server = spawn(process.execPath, ['apps/server/dist/main.js', ...args], {
     cwd: project,
     env: {
       ...process.env,
