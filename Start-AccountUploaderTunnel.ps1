@@ -29,7 +29,7 @@ $appProcess = $null
 $tunnelProcess = $null
 
 try {
-    $appProcess = Start-Process -FilePath $nodePath -ArgumentList 'src/server.js' `
+    $appProcess = Start-Process -FilePath $nodePath -ArgumentList 'apps/server/dist/main.js' `
         -WorkingDirectory $PSScriptRoot -WindowStyle Hidden -PassThru `
         -RedirectStandardOutput (Join-Path $PSScriptRoot 'uploader.stdout.log') `
         -RedirectStandardError (Join-Path $PSScriptRoot 'uploader.stderr.log')
