@@ -1,0 +1,127 @@
+/**
+ * 星枢（StarPivot）全局设计规范覆盖层
+ * 借鉴现代工作台的克制层级与 1px 细边框美学，保留 Vben 主题色与明暗模式动态切换能力
+ */
+
+:root {
+  --sp-border-subtle: rgba(15, 23, 42, 0.08);
+  --sp-border-strong: rgba(15, 23, 42, 0.14);
+  --sp-surface-elevated: #ffffff;
+  --sp-surface-muted: #f4f6f9;
+  --sp-card-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+html.dark {
+  /* 星枢深空曜石冷灰阶：与纯黑区分，保持通透的科技秩序感 */
+  --background: 222 18% 7%;
+  --background-deep: 224 20% 5%;
+  --card: 222 16% 10%;
+  --popover: 222 16% 11%;
+  --muted: 222 14% 14%;
+  --accent: 222 14% 16%;
+  --border: 220 14% 18%;
+  --input: 220 14% 20%;
+
+  --sp-border-subtle: rgba(226, 232, 240, 0.08);
+  --sp-border-strong: rgba(226, 232, 240, 0.15);
+  --sp-surface-elevated: hsl(222 16% 10%);
+  --sp-surface-muted: hsl(222 14% 14%);
+  --sp-card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03);
+}
+
+/* 全局抗锯齿与数字等宽对齐（适用于 RPM、配额、金额与表格指标） */
+body {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.tabular-nums,
+.el-table__body td,
+.el-statistic__number {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 卡片克制化：用 1px 细边框与微弱高光替代厚重阴影 */
+.el-card {
+  --el-card-border-color: var(--sp-border-subtle);
+  --el-card-border-radius: 12px;
+  --el-card-padding: 18px 20px;
+  border: 1px solid var(--sp-border-subtle);
+  box-shadow: var(--sp-card-shadow) !important;
+  transition: border-color 0.2s ease, background-color 0.2s ease;
+}
+
+.el-card:hover {
+  border-color: var(--sp-border-strong);
+}
+
+.el-card__header {
+  border-bottom: 1px solid var(--sp-border-subtle);
+  padding: 14px 20px;
+  font-weight: 600;
+}
+
+/* 表格高信息密度与清晰表头 */
+.el-table {
+  --el-table-border-color: var(--sp-border-subtle);
+  --el-table-header-bg-color: var(--sp-surface-muted);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.el-table th.el-table__cell {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+/* 标签与按钮圆角统一收敛 */
+.el-tag {
+  border-radius: 6px;
+}
+
+.el-button {
+  border-radius: 8px;
+}
+
+/* 星枢双通道网关状态胶囊 */
+.sp-gateway-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 9999px;
+  font-size: 12px;
+  line-height: 1;
+  border: 1px solid var(--sp-border-subtle);
+  background: var(--sp-surface-muted);
+  color: inherit;
+  user-select: none;
+  transition: border-color 0.2s ease;
+}
+
+.sp-gateway-pill:hover {
+  border-color: var(--sp-border-strong);
+}
+
+.sp-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+  flex-shrink: 0;
+}
+
+.sp-status-dot.is-online {
+  background-color: #10b981;
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.16);
+}
+
+.sp-status-dot.is-offline {
+  background-color: #f59e0b;
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.16);
+}
+
+.sp-status-dot.is-idle {
+  background-color: #64748b;
+}

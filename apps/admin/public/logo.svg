@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="orbital-grad" x1="8" y1="8" x2="56" y2="56" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8" />
+      <stop offset="50%" stop-color="#6366F1" />
+      <stop offset="100%" stop-color="#A855F7" />
+    </linearGradient>
+    <linearGradient id="core-grad" x1="22" y1="22" x2="42" y2="42" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#E0F2FE" />
+      <stop offset="100%" stop-color="#38BDF8" />
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="16" fill="#0F172A" />
+  <rect x="1" y="1" width="62" height="62" rx="15" stroke="url(#orbital-grad)" stroke-opacity="0.35" stroke-width="1.5" />
+  <!-- 倾斜星轨环 -->
+  <ellipse cx="32" cy="32" rx="22" ry="10" transform="rotate(-28 32 32)" stroke="url(#orbital-grad)" stroke-width="2.75" stroke-linecap="round" />
+  <ellipse cx="32" cy="32" rx="22" ry="10" transform="rotate(32 32 32)" stroke="url(#orbital-grad)" stroke-opacity="0.55" stroke-width="2" stroke-dasharray="4 4" />
+  <!-- 中心聚合核心 -->
+  <circle cx="32" cy="32" r="7.5" fill="url(#core-grad)" />
+  <circle cx="32" cy="32" r="3" fill="#0F172A" />
+  <!-- 轨道节点 -->
+  <circle cx="49" cy="22" r="3" fill="#38BDF8" />
+  <circle cx="15" cy="42" r="2.5" fill="#A855F7" />
+</svg>
