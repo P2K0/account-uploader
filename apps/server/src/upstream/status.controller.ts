@@ -27,10 +27,17 @@ export class StatusController {
   }
 
   @Get('dashboard')
-  async getDashboard(@Query('window') window?: string, @Query('provider') provider?: string) {
+  async getDashboard(
+    @Query('window') window?: string,
+    @Query('provider') provider?: string,
+    @Query('start_date') startDate?: string,
+    @Query('end_date') endDate?: string,
+  ) {
     const data = await this.upstream.getDashboard({
-      window: window ? String(window) : 'today',
+      window: window ? String(window) : '',
       provider: provider ? String(provider) : '',
+      start_date: startDate ? String(startDate) : '',
+      end_date: endDate ? String(endDate) : '',
     });
     return { ok: true, data };
   }

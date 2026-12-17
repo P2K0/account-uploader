@@ -83,7 +83,12 @@ export class UpstreamService implements OnModuleInit, OnModuleDestroy {
   }
 
   private activeSession(): AuthSession | undefined {
-    return getCurrentAuthSession();
+    const session = getCurrentAuthSession();
+    // 开发免登录会话不携带独立上游 Cookie，回退复用服务端全局上游会话
+    if (!session || session.token === 'dev-bypass') {
+      return undefined;
+    }
+    return session;
   }
 
   private getActiveCookies(): Map<string, string> {
@@ -247,6 +252,13 @@ export class UpstreamService implements OnModuleInit, OnModuleDestroy {
   private extractErrorMessage(data: any, status: number): string {
     if (!data) return `上级接口返回 HTTP ${status}`;
     if (typeof data === 'string') return data;
+    const errType = String(data.error?.type || '').trim();
+    if (errType === 'device_auth_unsupported') {
+      return '当前平台暂不支持设备码授权，请改用 OAuth 授权上号或 Refresh Token 导入';
+    }
+    if (errType === 'vendor_forbidden') {
+      return '操作超出当前供应商已分配的权限或分组范围（请检查所选分组是否在分配范围内）';
+    }
     if (data.error?.message) return data.error.message;
     if (typeof data.error === 'string') return data.error;
     if (data.message) return data.message;
@@ -597,19 +609,33 @@ export class UpstreamService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
+  private getDefaultGroupsForActiveActor(): string[] {
+    if (this.isVendor()) {
+      const meta = this.getActiveMeta();
+      const vendorGroups = Array.isArray(meta?.vendor?.groups)
+        ? meta.vendor.groups
+        : Array.isArray(meta?.groups)
+          ? meta.groups
+          : [];
+      const cleaned = vendorGroups.map((g: unknown) => String(g || '').trim()).filter(Boolean);
+      if (cleaned.length) return cleaned;
+    }
+    return [...this.defaultGroups];
+  }
+
   private normalizeGroups(groups: unknown): string[] {
     if (Array.isArray(groups)) {
       const cleaned = groups.map((g) => String(g).trim()).filter(Boolean);
-      return cleaned.length ? cleaned : [...this.defaultGroups];
+      return cleaned.length ? cleaned : this.getDefaultGroupsForActiveActor();
     }
     if (typeof groups === 'string') {
       const cleaned = groups
         .split(/[,，\n]/)
         .map((g) => g.trim())
         .filter(Boolean);
-      return cleaned.length ? cleaned : [...this.defaultGroups];
+      return cleaned.length ? cleaned : this.getDefaultGroupsForActiveActor();
     }
-    return [...this.defaultGroups];
+    return this.getDefaultGroupsForActiveActor();
   }
 
   buildBasePayload(input: Record<string, any> = {}, { forceAccountType }: { forceAccountType?: string } = {}) {
@@ -699,51 +725,61 @@ export class UpstreamService implements OnModuleInit, OnModuleDestroy {
       throw new UpstreamError('批量列表不能为空', 400);
     }
 
-    const results: Array<Record<string, any>> = [];
+    const results: Array<Record<string, any>> = new Array(items.length);
     let succeeded = 0;
     let failed = 0;
+    let cursor = 0;
+    const concurrency = Math.min(4, items.length);
 
-    for (let i = 0; i < items.length; i++) {
-      const item = items[i] || {};
-      const itemName = (item.name || '').trim();
-      const itemToken = typeof item.token === 'string' ? item.token.trim() : '';
-      if (!itemToken) {
-        failed++;
-        results.push({
-          index: i + 1,
-          name: itemName,
-          ok: false,
-          error: '凭据为空',
-        });
-        continue;
-      }
+    // 受控并发执行批量上号，并支持行级 proxy 覆盖默认代理
+    const worker = async () => {
+      while (cursor < items.length) {
+        const index = cursor++;
+        const item = items[index] || {};
+        const itemName = (item.name || '').trim();
+        const itemToken = typeof item.token === 'string' ? item.token.trim() : '';
+        if (!itemToken) {
+          failed++;
+          results[index] = {
+            index: index + 1,
+            name: itemName,
+            ok: false,
+            error: '凭据为空',
+          };
+          continue;
+        }
 
-      try {
-        const account = await this.onboardDirect({
-          ...input.base,
-          provider: input.provider,
-          method: input.method,
-          name: itemName || (input.base?.name ? `${input.base.name}-${i + 1}` : ''),
-          token: itemToken,
-          account_uuid: item.account_uuid || input.base?.account_uuid || '',
-        });
-        succeeded++;
-        results.push({
-          index: i + 1,
-          name: account?.name || itemName || `#${i + 1}`,
-          ok: true,
-          account,
-        });
-      } catch (err) {
-        failed++;
-        results.push({
-          index: i + 1,
-          name: itemName || `#${i + 1}`,
-          ok: false,
-          error: (err as Error).message,
-        });
+        const rowProxy = typeof item.proxy === 'string' ? item.proxy.trim() : '';
+        try {
+          const account = await this.onboardDirect({
+            ...input.base,
+            provider: input.provider,
+            method: input.method,
+            name: itemName || (input.base?.name ? `${input.base.name}-${index + 1}` : ''),
+            proxy: rowProxy || input.base?.proxy || '',
+            token: itemToken,
+            account_uuid: item.account_uuid || input.base?.account_uuid || '',
+          });
+          succeeded++;
+          results[index] = {
+            index: index + 1,
+            name: account?.name || itemName || `#${index + 1}`,
+            ok: true,
+            account,
+          };
+        } catch (err) {
+          failed++;
+          results[index] = {
+            index: index + 1,
+            name: itemName || `#${index + 1}`,
+            ok: false,
+            error: (err as Error).message,
+          };
+        }
       }
-    }
+    };
+
+    await Promise.all(Array.from({ length: concurrency }, () => worker()));
 
     return {
       total: items.length,
@@ -946,19 +982,49 @@ export class UpstreamService implements OnModuleInit, OnModuleDestroy {
     return str ? `?${str}` : '';
   }
 
-  async getDashboard({ window = 'today', provider = '' }: { window?: string; provider?: string } = {}) {
+  /**
+   * 构造时间筛选参数：优先透传自定义起止日期（start_date / end_date），否则使用预设 window
+   */
+  private buildTimeRangeQuery({
+    window = '',
+    start_date = '',
+    end_date = '',
+    fallbackWindow = 'today',
+  }: {
+    window?: string;
+    start_date?: string;
+    end_date?: string;
+    fallbackWindow?: string;
+  } = {}): Record<string, string> {
+    const startDate = String(start_date || '').trim();
+    const endDate = String(end_date || '').trim();
+    if (startDate && endDate) {
+      return { start_date: startDate, end_date: endDate };
+    }
+    return { window: String(window || fallbackWindow || 'today') };
+  }
+
+  async getDashboard({
+    window = 'today',
+    provider = '',
+    start_date = '',
+    end_date = '',
+  }: { window?: string; provider?: string; start_date?: string; end_date?: string } = {}) {
     await this.ensureAuthenticated();
     const vendor = this.isVendor();
+    const hasCustomRange = Boolean(String(start_date || '').trim() && String(end_date || '').trim());
 
     if (vendor) {
-      const poolWindow = ['1h', '6h', 'today', 'yesterday'].includes(window) ? window : 'today';
-      const metricWindow = window || 'today';
+      const poolTimeQuery = hasCustomRange
+        ? this.buildTimeRangeQuery({ start_date, end_date })
+        : { window: ['1h', '6h', 'today', 'yesterday'].includes(window) ? window : 'today' };
+      const metricTimeQuery = this.buildTimeRangeQuery({ window, start_date, end_date, fallbackWindow: 'today' });
       const tasks: Record<string, Promise<any>> = {
         accountSummary: this.request(`/vendor/account-summary${this.buildQuery({ provider })}`),
-        poolOverview: this.request(`/vendor/pool-overview${this.buildQuery({ window: poolWindow })}`),
-        metrics: this.request(`/vendor/metrics${this.buildQuery({ window: metricWindow, provider })}`),
+        poolOverview: this.request(`/vendor/pool-overview${this.buildQuery(poolTimeQuery)}`),
+        metrics: this.request(`/vendor/metrics${this.buildQuery({ ...metricTimeQuery, provider })}`),
         costMetrics: this.request(
-          `/vendor/cost-metrics${this.buildQuery({ window: metricWindow, provider })}`,
+          `/vendor/cost-metrics${this.buildQuery({ ...metricTimeQuery, provider })}`,
         ),
         billingSummary: this.request('/vendor/billing-summary'),
       };
@@ -970,19 +1036,23 @@ export class UpstreamService implements OnModuleInit, OnModuleDestroy {
       });
       return {
         role: 'vendor',
-        window: metricWindow,
+        window: hasCustomRange ? 'custom' : metricTimeQuery.window,
+        start_date: start_date || undefined,
+        end_date: end_date || undefined,
         provider,
         observedAt: new Date().toISOString(),
         ...data,
       };
     }
 
-    const adminWindow =
-      window === 'today' ? '24h' : ['1h', '6h', '24h', '7d', '30d', '90d', 'all'].includes(window) ? window : '24h';
+    const adminWindow = this.normalizeAdminWindow(window || 'today');
+    const adminTimeQuery = hasCustomRange
+      ? this.buildTimeRangeQuery({ start_date, end_date })
+      : { window: adminWindow };
     const tasks: Record<string, Promise<any>> = {
       poolSessions: this.request(`/pool-sessions${this.buildQuery({ provider })}`),
-      analytics: this.request(`/analytics${this.buildQuery({ window: adminWindow, provider })}`),
-      costMetrics: this.request(`/cost-metrics${this.buildQuery({ window: adminWindow, provider })}`),
+      analytics: this.request(`/analytics${this.buildQuery({ ...adminTimeQuery, provider })}`),
+      costMetrics: this.request(`/cost-metrics${this.buildQuery({ ...adminTimeQuery, provider })}`),
     };
     const keys = Object.keys(tasks);
     const settled = await Promise.allSettled(Object.values(tasks));
@@ -992,7 +1062,9 @@ export class UpstreamService implements OnModuleInit, OnModuleDestroy {
     });
     return {
       role: 'admin',
-      window: adminWindow,
+      window: hasCustomRange ? 'custom' : adminWindow,
+      start_date: start_date || undefined,
+      end_date: end_date || undefined,
       provider,
       observedAt: new Date().toISOString(),
       ...data,
@@ -1237,7 +1309,25 @@ export class UpstreamService implements OnModuleInit, OnModuleDestroy {
 
     try {
       const res = await this.request(apiPath);
-      const items = Array.isArray(res?.items) ? res.items : Array.isArray(res) ? res : [];
+      const rawItems = Array.isArray(res?.items) ? res.items : Array.isArray(res) ? res : [];
+      // 上游已归档接口每条记录可能返回 { account, billing } 嵌套结构，归一化拍平以兼容前端表格展示
+      const items = rawItems.map((item: any) => {
+        if (!item || typeof item !== 'object') return item;
+        const account = item.account && typeof item.account === 'object' ? item.account : null;
+        const billing = item.billing && typeof item.billing === 'object' ? item.billing : null;
+        if (!account && !billing) return item;
+        return {
+          ...item,
+          ...(account || {}),
+          ...(billing ? { billing } : {}),
+          requests: item.requests ?? billing?.requests ?? 0,
+          succeeded: item.succeeded ?? billing?.succeeded ?? 0,
+          failed: item.failed ?? billing?.failed ?? 0,
+          estimated_amount: item.estimated_amount ?? billing?.estimated_amount ?? 0,
+          billed_amount: item.billed_amount ?? billing?.billed_amount ?? 0,
+          vendor_amount: item.vendor_amount ?? billing?.vendor_amount ?? 0,
+        };
+      });
       const total = Number(res?.total ?? items.length);
       return {
         items,
@@ -1410,18 +1500,28 @@ export class UpstreamService implements OnModuleInit, OnModuleDestroy {
     q = '',
     team_id = '',
     window = 'today',
+    start_date = '',
+    end_date = '',
     provider = '',
     include_usage = '1',
   }: Record<string, any> = {}) {
     await this.ensureAuthenticated();
     const prefix = this.vendorsPrefix();
     const listQs = this.buildQuery({ page, limit, q, team_id });
-    const usageQs = this.buildQuery({ window: window || 'today', provider });
+    const timeQuery = this.buildTimeRangeQuery({ window, start_date, end_date, fallbackWindow: 'today' });
+    const usageQs = this.buildQuery({ ...timeQuery, provider });
 
     const listReq = this.request(`${prefix}${listQs}`);
     const usageReq =
       include_usage === '1'
-        ? this.request(`${prefix}/usage-summary${usageQs}`).catch(() => null)
+        ? this.request(`${prefix}/usage-summary${usageQs}`).catch((err: unknown) => {
+            const msg = err instanceof Error ? err.message : String(err);
+            this.logger.warn(
+              `获取供应商用量汇总失败 (${prefix}/usage-summary): ${redactSensitiveText(msg)}`,
+              'Upstream',
+            );
+            return null;
+          })
         : Promise.resolve(null);
 
     const [listRes, usageRes] = await Promise.all([listReq, usageReq]);
@@ -1436,7 +1536,7 @@ export class UpstreamService implements OnModuleInit, OnModuleDestroy {
     const usageMap: Record<string, any> = {};
     for (const row of usageRes?.items || []) {
       if (row?.vendor_id) {
-        usageMap[row.vendor_id] = row;
+        usageMap[row.vendor_id] = this.normalizeVendorUsage(row);
       }
     }
 
@@ -1452,10 +1552,41 @@ export class UpstreamService implements OnModuleInit, OnModuleDestroy {
       totals: usageRes?.totals || null,
       self_direct: usageRes?.self_direct || null,
       team_options: Array.isArray(usageRes?.team_options) ? usageRes.team_options : [],
-      items: items.map((v: any) => ({
-        ...v,
-        usage: usageMap[v.id] || null,
-      })),
+      items: items.map((v: any) => {
+        const usage = usageMap[v.id] || null;
+        return {
+          ...v,
+          accounts_count: v.accounts_count ?? usage?.accounts_count ?? null,
+          usage,
+        };
+      }),
+    };
+  }
+
+  /**
+   * 归一化供应商用量汇总项：兼容上游将指标嵌套在 subtree / direct 下的结构
+   */
+  private normalizeVendorUsage(row: Record<string, any>) {
+    const summary = row?.subtree || row?.direct || {};
+    const totalAccounts = Number(row?.total_accounts ?? 0);
+    const activeAccounts = Number(row?.active_accounts ?? summary?.active_accounts ?? 0);
+    const directAccounts = Number(row?.direct_accounts ?? 0);
+    const accountsCount =
+      row?.accounts_count ??
+      (totalAccounts > 0 ? totalAccounts : activeAccounts > 0 ? activeAccounts : directAccounts);
+
+    return {
+      ...row,
+      accounts_count: accountsCount,
+      active_accounts: activeAccounts,
+      requests: Number(row?.requests ?? summary?.requests ?? 0),
+      succeeded_requests: Number(row?.succeeded_requests ?? summary?.succeeded_requests ?? 0),
+      input_tokens: Number(row?.input_tokens ?? summary?.input_tokens ?? 0),
+      output_tokens: Number(row?.output_tokens ?? summary?.output_tokens ?? 0),
+      cache_read_tokens: Number(row?.cache_read_tokens ?? summary?.cache_read_tokens ?? 0),
+      cache_write_tokens: Number(row?.cache_write_tokens ?? summary?.cache_write_tokens ?? 0),
+      estimated_amount: row?.estimated_amount ?? summary?.estimated_amount ?? null,
+      vendor_amount: row?.vendor_amount ?? summary?.vendor_amount ?? null,
     };
   }
 
@@ -1526,13 +1657,19 @@ export class UpstreamService implements OnModuleInit, OnModuleDestroy {
    */
   async exportVendorCsv(
     type: 'summary' | 'account-daily',
-    query: { window?: string; provider?: string; team_id?: string } = {},
+    query: { window?: string; start_date?: string; end_date?: string; provider?: string; team_id?: string } = {},
   ): Promise<{ filename: string; content: string }> {
     await this.ensureAuthenticated();
     const endpoint = type === 'account-daily' ? 'export-account-daily' : 'export-summary';
     const filename = type === 'account-daily' ? 'vendor-account-daily.csv' : 'vendor-summary.csv';
+    const timeQuery = this.buildTimeRangeQuery({
+      window: query.window,
+      start_date: query.start_date,
+      end_date: query.end_date,
+      fallbackWindow: 'today',
+    });
     const qs = this.buildQuery({
-      window: query.window || 'today',
+      ...timeQuery,
       provider: query.provider || '',
       team_id: query.team_id || '',
     });
@@ -1564,19 +1701,22 @@ export class UpstreamService implements OnModuleInit, OnModuleDestroy {
    */
   async getUsageOverview({
     window = 'today',
+    start_date = '',
+    end_date = '',
     provider = '',
     vendor_id = '',
-  }: { window?: string; provider?: string; vendor_id?: string } = {}) {
+  }: { window?: string; start_date?: string; end_date?: string; provider?: string; vendor_id?: string } = {}) {
     await this.ensureAuthenticated();
     const vendor = this.isVendor();
+    const hasCustomRange = Boolean(String(start_date || '').trim() && String(end_date || '').trim());
 
     if (vendor) {
-      const metricWindow = window || 'today';
+      const metricTimeQuery = this.buildTimeRangeQuery({ window, start_date, end_date, fallbackWindow: 'today' });
       const tasks: Record<string, Promise<any>> = {
         accountSummary: this.request(`/vendor/account-summary${this.buildQuery({ provider, vendor_id })}`),
-        metrics: this.request(`/vendor/metrics${this.buildQuery({ window: metricWindow, provider, vendor_id })}`),
+        metrics: this.request(`/vendor/metrics${this.buildQuery({ ...metricTimeQuery, provider, vendor_id })}`),
         costMetrics: this.request(
-          `/vendor/cost-metrics${this.buildQuery({ window: metricWindow, provider, vendor_id })}`,
+          `/vendor/cost-metrics${this.buildQuery({ ...metricTimeQuery, provider, vendor_id })}`,
         ),
         billingSummary: this.request(`/vendor/billing-summary${this.buildQuery({ vendor_id })}`),
         settlements: this.request(
@@ -1591,7 +1731,9 @@ export class UpstreamService implements OnModuleInit, OnModuleDestroy {
       });
       return {
         role: 'vendor',
-        window: metricWindow,
+        window: hasCustomRange ? 'custom' : metricTimeQuery.window,
+        start_date: start_date || undefined,
+        end_date: end_date || undefined,
         provider,
         vendor_id,
         observedAt: new Date().toISOString(),
@@ -1600,9 +1742,12 @@ export class UpstreamService implements OnModuleInit, OnModuleDestroy {
     }
 
     const adminWindow = this.normalizeAdminWindow(window || 'today');
+    const adminTimeQuery = hasCustomRange
+      ? this.buildTimeRangeQuery({ start_date, end_date })
+      : { window: adminWindow };
     const tasks: Record<string, Promise<any>> = {
-      analytics: this.request(`/analytics${this.buildQuery({ window: adminWindow, provider, vendor_id })}`),
-      costMetrics: this.request(`/cost-metrics${this.buildQuery({ window: adminWindow, provider, vendor_id })}`),
+      analytics: this.request(`/analytics${this.buildQuery({ ...adminTimeQuery, provider, vendor_id })}`),
+      costMetrics: this.request(`/cost-metrics${this.buildQuery({ ...adminTimeQuery, provider, vendor_id })}`),
     };
     const keys = Object.keys(tasks);
     const settled = await Promise.allSettled(Object.values(tasks));
@@ -1612,7 +1757,9 @@ export class UpstreamService implements OnModuleInit, OnModuleDestroy {
     });
     return {
       role: 'admin',
-      window: adminWindow,
+      window: hasCustomRange ? 'custom' : adminWindow,
+      start_date: start_date || undefined,
+      end_date: end_date || undefined,
       provider,
       vendor_id,
       observedAt: new Date().toISOString(),
@@ -1625,18 +1772,32 @@ export class UpstreamService implements OnModuleInit, OnModuleDestroy {
    */
   async listUsageRequests({
     window = 'today',
+    start_date = '',
+    end_date = '',
     provider = '',
     vendor_id = '',
     page = 1,
     limit = 25,
-  }: { window?: string; provider?: string; vendor_id?: string; page?: number | string; limit?: number | string } = {}) {
+  }: {
+    window?: string;
+    start_date?: string;
+    end_date?: string;
+    provider?: string;
+    vendor_id?: string;
+    page?: number | string;
+    limit?: number | string;
+  } = {}) {
     await this.ensureAuthenticated();
     const safePage = Math.max(1, Number(page) || 1);
     const safeLimit = Math.min(100, Math.max(1, Number(limit) || 25));
     const vendor = this.isVendor();
+    const hasCustomRange = Boolean(String(start_date || '').trim() && String(end_date || '').trim());
     const effectiveWindow = vendor ? window || 'today' : this.normalizeAdminWindow(window || 'today');
+    const timeQuery = hasCustomRange
+      ? this.buildTimeRangeQuery({ start_date, end_date })
+      : { window: effectiveWindow };
     const qs = this.buildQuery({
-      window: effectiveWindow,
+      ...timeQuery,
       provider,
       vendor_id,
       page: safePage,

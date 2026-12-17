@@ -39,14 +39,13 @@ export class AuthService {
   ) {}
 
   /**
-   * 仅在 --dev 本地开发模式且显式开启 DEV_BYPASS_AUTH 时允许免登录调试
+   * --dev 本地开发模式下默认不启用登录，除非显式设置 DEV_BYPASS_AUTH=0 / false
    */
   isDevBypassEnabled(): boolean {
     const isDev = process.argv.includes('--dev', 2);
-    const bypassFlag = process.env.DEV_BYPASS_AUTH === '1' || process.env.DEV_BYPASS_AUTH === 'true';
-    const tunnelEnabled =
-      process.env.UPLOADER_TUNNEL_ENABLED === '1' || Boolean(process.env.UPLOADER_TUNNEL_PASSWORD);
-    return isDev && bypassFlag && !tunnelEnabled;
+    if (!isDev) return false;
+    const raw = (process.env.DEV_BYPASS_AUTH ?? '').trim().toLowerCase();
+    return raw !== '0' && raw !== 'false';
   }
 
   /**

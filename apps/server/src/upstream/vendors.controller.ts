@@ -13,7 +13,9 @@ export class VendorsController {
       limit: query.limit || 20,
       q: query.q || '',
       team_id: query.team_id || '',
-      window: query.window ? String(query.window) : 'today',
+      window: query.window ? String(query.window) : '',
+      start_date: query.start_date ? String(query.start_date) : '',
+      end_date: query.end_date ? String(query.end_date) : '',
       provider: query.provider ? String(query.provider) : '',
       include_usage: query.include_usage ?? '1',
     });
@@ -38,7 +40,9 @@ export class VendorsController {
   @Get('export-summary')
   async exportSummary(@Query() query: Record<string, string>, @Res() res: Response) {
     const { filename, content } = await this.upstream.exportVendorCsv('summary', {
-      window: query.window ? String(query.window) : 'today',
+      window: query.window ? String(query.window) : '',
+      start_date: query.start_date ? String(query.start_date) : '',
+      end_date: query.end_date ? String(query.end_date) : '',
       provider: query.provider ? String(query.provider) : '',
       team_id: query.team_id ? String(query.team_id) : '',
     });
@@ -50,7 +54,9 @@ export class VendorsController {
   @Get('export-account-daily')
   async exportAccountDaily(@Query() query: Record<string, string>, @Res() res: Response) {
     const { filename, content } = await this.upstream.exportVendorCsv('account-daily', {
-      window: query.window ? String(query.window) : 'today',
+      window: query.window ? String(query.window) : '',
+      start_date: query.start_date ? String(query.start_date) : '',
+      end_date: query.end_date ? String(query.end_date) : '',
       provider: query.provider ? String(query.provider) : '',
       team_id: query.team_id ? String(query.team_id) : '',
     });
