@@ -1,69 +1,62 @@
 <script lang="ts" setup>
 import type { EchartsUIType } from '@vben/plugins/echarts';
 
-import { computed, nextTick, onActivated, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
+import { computed, nextTick, onActivated, onDeactivated, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 
 import { Page } from '@vben/common-ui';
 import { EchartsUI, useEcharts } from '@vben/plugins/echarts';
+import { preferences } from '@vben/preferences';
 
-import { ElAlert, ElButton, ElCard, ElCheckbox, ElCol, ElEmpty, ElRow, ElTag } from 'element-plus';
+import { ElCard, ElCol, ElEmpty, ElRow, ElTag } from 'element-plus';
 
 import { formatProviderLabel, uploaderApi } from '#/api/uploader';
+import DateRangeShortcutsPicker from '#/components/DateRangeShortcutsPicker.vue';
+import {
+  buildTimeRangeParams,
+  createPresetTimeRange,
+  resolveTimeRangeLabel,
+  type TimeRangeFilterValue,
+  type TimeRangePresetKey,
+} from '#/utils/date-range';
 
 defineOptions({ name: 'UploaderDashboard' });
 
 const router = useRouter();
 
-// 号池大盘支持的时间窗口
-const poolWindowOptions = [
-  { label: '1 小时', value: '1h' },
-  { label: '6 小时', value: '6h' },
-  { label: '今日', value: 'today' },
-  { label: '昨日', value: 'yesterday' },
-] as const;
+// 号池大盘与消耗时段支持的快捷预设
+const poolWindowPresets: TimeRangePresetKey[] = ['1h', '6h', 'today', 'yesterday'];
+const consumeWindowPresets: TimeRangePresetKey[] = ['today', 'yesterday', '1h', '6h', '7d', '30d'];
 
-// 消耗时段支持的时间窗口
-const consumeWindowOptions = [
-  { label: '今日', value: 'today' },
-  { label: '昨日', value: 'yesterday' },
-  { label: '近 1 小时', value: '1h' },
-  { label: '近 6 小时', value: '6h' },
-  { label: '最近 7 天', value: '7d' },
-  { label: '最近 30 天', value: '30d' },
-] as const;
+// 固定默认只查询 Antigravity 平台
+const DEFAULT_PROVIDER = 'antigravity';
 
-const providerOptions = [
-  { label: '全部平台', value: '' },
-  { label: 'Antigravity', value: 'antigravity' },
-  { label: 'Claude', value: 'claude' },
-  { label: 'Codex', value: 'codex' },
-] as const;
-
-// 模型侧重调色板（高对比度、视觉区分明显）
+// 模型侧重调色板（对齐星枢语义色系，兼顾暗黑/浅色对比度）
 const MODEL_PALETTE = [
-  '#2563eb',
-  '#16a34a',
-  '#b45309',
-  '#9333ea',
-  '#0891b2',
-  '#e11d48',
-  '#4f46e5',
-  '#65a30d',
+  '#38bdf8',
+  '#34d399',
+  '#fbbf24',
+  '#a78bfa',
+  '#818cf8',
+  '#f87171',
+  '#de7d5c',
+  '#2dd4bf',
 ];
 
-const poolWindowVal = ref<string>('today');
-const consumeWindowVal = ref<string>('today');
-const providerVal = ref<string>('');
-const autoRefresh = ref(false);
+function resolveCssVar(name: string, fallback: string): string {
+  if (typeof window === 'undefined') return fallback;
+  const val = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  return val || fallback;
+}
+
+const poolWindowFilter = ref<TimeRangeFilterValue>(createPresetTimeRange('today'));
+const consumeWindowFilter = ref<TimeRangeFilterValue>(createPresetTimeRange('today'));
 const loading = ref(false);
-const poolCollapsed = ref(false);
-const updatedAt = ref('尚未加载');
 
 const poolDashData = ref<Record<string, any>>({});
 const consumeDashData = ref<Record<string, any>>({});
 const expandedGroupMap = reactive<Record<string, boolean>>({});
-let refreshTimer: null | ReturnType<typeof setInterval> = null;
+let isPageActive = true;
 
 const trendChartRef = ref<EchartsUIType>();
 const modelChartRef = ref<EchartsUIType>();
@@ -123,9 +116,9 @@ function calcLoadPct(inFlight: number, maxConcurrency: number): number {
 }
 
 function getLoadBadgeClass(pct: number): string {
-  if (pct >= 90) return 'bg-red-50 text-red-600 border-red-200 dark:bg-red-950/50 dark:text-red-300 dark:border-red-800';
-  if (pct >= 70) return 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800';
-  return 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800';
+  if (pct >= 90) return 'sp-status-pill is-red';
+  if (pct >= 70) return 'sp-status-pill is-yellow';
+  return 'sp-status-pill is-green';
 }
 
 function normalizeGroupModels(rawModels: any[], groupAmount: number, groupRequests: number): NormalizedModelItem[] {
@@ -188,9 +181,8 @@ const poolGroups = computed<NormalizedPoolGroup[]>(() => {
   if (!Array.isArray(rawGroups)) return [];
 
   const filtered = rawGroups.filter((row) => {
-    if (!providerVal.value) return true;
     const p = String(row?.provider || '').toLowerCase();
-    return !p || p === providerVal.value;
+    return !p || p === DEFAULT_PROVIDER;
   });
 
   return filtered.map((row, index) => {
@@ -360,10 +352,7 @@ const consumeSummary = computed(() => {
   };
 });
 
-const consumeWindowLabel = computed(() => {
-  const found = consumeWindowOptions.find((item) => item.value === consumeWindowVal.value);
-  return found ? found.label : '周期';
-});
+const consumeWindowLabel = computed(() => resolveTimeRangeLabel(consumeWindowFilter.value));
 
 const trendBuckets = computed<Array<Record<string, any>>>(() => {
   const d = consumeDashData.value;
@@ -430,22 +419,31 @@ function formatBeijingHHmm(rawAt: unknown): string {
 async function renderCharts() {
   await nextTick();
 
+  const accentColor = resolveCssVar('--sp-accent', '#38bdf8');
+  const redColor = resolveCssVar('--sp-red', '#f87171');
+  const greenColor = resolveCssVar('--sp-green', '#34d399');
+  const textPrimary = resolveCssVar('--sp-t1', '#fafafa');
+  const textMuted = resolveCssVar('--sp-t3', '#a1a1aa');
+  const borderSubtle = resolveCssVar('--sp-border-subtle', 'rgba(255, 255, 255, 0.1)');
+  const borderStrong = resolveCssVar('--sp-border-strong', 'rgba(255, 255, 255, 0.18)');
+  const surfaceColor = resolveCssVar('--sp-surface', '#171717');
+
   const buckets = trendBuckets.value;
   if (buckets.length > 0 && trendChartRef.value) {
     await renderTrendChart({
       grid: { bottom: 28, containLabel: true, left: 12, right: 12, top: 36 },
-      legend: { data: ['请求数', '失败数'], top: 0 },
+      legend: { data: ['请求数', '失败数'], textStyle: { color: textMuted }, top: 0 },
       series: [
         {
           barMaxWidth: 28,
           data: buckets.map((b) => Number(b.attempts ?? b.requests ?? 0)),
-          itemStyle: { borderRadius: [4, 4, 0, 0], color: '#3b82f6' },
+          itemStyle: { borderRadius: [4, 4, 0, 0], color: accentColor },
           name: '请求数',
           type: 'bar',
         },
         {
           data: buckets.map((b) => Number(b.failed ?? 0)),
-          itemStyle: { color: '#ef4444' },
+          itemStyle: { color: redColor },
           name: '失败数',
           smooth: true,
           type: 'line',
@@ -453,6 +451,8 @@ async function renderCharts() {
         },
       ],
       tooltip: {
+        backgroundColor: surfaceColor,
+        borderColor: borderStrong,
         formatter: (params: any) => {
           const list = Array.isArray(params) ? params : [params];
           const idx = list[0]?.dataIndex ?? 0;
@@ -470,16 +470,33 @@ async function renderCharts() {
             `<div>缓存读 Token：<b>${cacheReadTk}</b></div>`,
           ].join('');
         },
+        textStyle: { color: textPrimary, fontSize: 12 },
         trigger: 'axis',
       },
       xAxis: {
+        axisLabel: { color: textMuted },
+        axisLine: { lineStyle: { color: borderSubtle } },
         axisTick: { alignWithLabel: true },
         data: buckets.map((b) => formatBeijingHHmm(b.at)),
         type: 'category',
       },
       yAxis: [
-        { minInterval: 1, name: '请求数', type: 'value' },
-        { minInterval: 1, name: '失败数', splitLine: { show: false }, type: 'value' },
+        {
+          axisLabel: { color: textMuted },
+          minInterval: 1,
+          name: '请求数',
+          nameTextStyle: { color: textMuted },
+          splitLine: { lineStyle: { color: borderSubtle } },
+          type: 'value',
+        },
+        {
+          axisLabel: { color: textMuted },
+          minInterval: 1,
+          name: '失败数',
+          nameTextStyle: { color: textMuted },
+          splitLine: { show: false },
+          type: 'value',
+        },
       ],
     });
     resizeTrendChart();
@@ -493,8 +510,9 @@ async function renderCharts() {
         {
           barMaxWidth: 22,
           data: models.map((m) => m.requests),
-          itemStyle: { borderRadius: [0, 4, 4, 0], color: '#10b981' },
+          itemStyle: { borderRadius: [0, 4, 4, 0], color: greenColor },
           label: {
+            color: textMuted,
             formatter: (param: any) => {
               const item = models[param.dataIndex];
               if (!item) return '';
@@ -508,6 +526,9 @@ async function renderCharts() {
         },
       ],
       tooltip: {
+        backgroundColor: surfaceColor,
+        borderColor: borderStrong,
+        textStyle: { color: textPrimary, fontSize: 12 },
         formatter: (params: any) => {
           const list = Array.isArray(params) ? params : [params];
           const idx = list[0]?.dataIndex ?? 0;
@@ -536,66 +557,65 @@ async function renderCharts() {
 async function loadDashboard() {
   loading.value = true;
   try {
+    const poolTimeParams = buildTimeRangeParams(poolWindowFilter.value);
+    const consumeTimeParams = buildTimeRangeParams(consumeWindowFilter.value);
+    const isSameWindow =
+      poolTimeParams.window === consumeTimeParams.window &&
+      poolTimeParams.start_date === consumeTimeParams.start_date &&
+      poolTimeParams.end_date === consumeTimeParams.end_date;
+
     // 窗口一致时复用单次请求，不一致时并发请求各自窗口数据
-    if (poolWindowVal.value === consumeWindowVal.value) {
+    if (isSameWindow) {
       const res = await uploaderApi.getDashboard({
-        provider: providerVal.value,
-        window: poolWindowVal.value,
+        provider: DEFAULT_PROVIDER,
+        ...poolTimeParams,
       });
       poolDashData.value = res;
       consumeDashData.value = res;
     } else {
       const [poolRes, consumeRes] = await Promise.all([
         uploaderApi.getDashboard({
-          provider: providerVal.value,
-          window: poolWindowVal.value,
+          provider: DEFAULT_PROVIDER,
+          ...poolTimeParams,
         }),
         uploaderApi.getDashboard({
-          provider: providerVal.value,
-          window: consumeWindowVal.value,
+          provider: DEFAULT_PROVIDER,
+          ...consumeTimeParams,
         }),
       ]);
       poolDashData.value = poolRes;
       consumeDashData.value = consumeRes;
     }
-    updatedAt.value = `更新于 ${new Date().toLocaleTimeString()}`;
   } finally {
     loading.value = false;
   }
 }
 
-function selectPoolWindow(val: string) {
-  if (poolWindowVal.value === val) return;
-  poolWindowVal.value = val;
+function handlePoolWindowChange() {
   void loadDashboard();
 }
 
-function selectConsumeWindow(val: string) {
-  if (consumeWindowVal.value === val) return;
-  consumeWindowVal.value = val;
+function handleConsumeWindowChange() {
   void loadDashboard();
 }
 
-function selectProvider(val: string) {
-  if (providerVal.value === val) return;
-  providerVal.value = val;
-  void loadDashboard();
-}
+const perAccountEfficiency = computed(() => {
+  const ready = Math.max(0, Number(poolSummary.value.readyAccounts || 0));
+  if (ready <= 0) return { rpm: '0.0', tpm: '0' };
+  return {
+    rpm: (Number(poolSummary.value.rpm || 0) / ready).toFixed(1),
+    tpm: formatCompactNumber(Number(poolSummary.value.tpm || 0) / ready, 0),
+  };
+});
 
-function toggleAutoRefresh(val: boolean | number | string) {
-  if (refreshTimer) {
-    clearInterval(refreshTimer);
-    refreshTimer = null;
-  }
-  if (val) {
-    refreshTimer = setInterval(() => {
-      void loadDashboard();
-    }, 30_000);
+function handleGlobalRefresh() {
+  if (isPageActive) {
+    void loadDashboard();
   }
 }
 
 watch(
-  [poolDashData, consumeDashData, providerVal],
+  [poolDashData, consumeDashData, () => preferences.theme.mode],
   () => {
     void renderCharts();
   },
@@ -603,204 +623,132 @@ watch(
 );
 
 onMounted(() => {
+  isPageActive = true;
+  window.addEventListener('uploader:refresh', handleGlobalRefresh);
   void loadDashboard();
   void renderCharts();
 });
 
 onActivated(() => {
+  isPageActive = true;
   void loadDashboard();
 });
 
+onDeactivated(() => {
+  isPageActive = false;
+});
+
 onUnmounted(() => {
-  if (refreshTimer) {
-    clearInterval(refreshTimer);
-    refreshTimer = null;
-  }
+  isPageActive = false;
+  window.removeEventListener('uploader:refresh', handleGlobalRefresh);
 });
 </script>
 
 <template>
-  <Page description="实时聚合授权分组号池负载、模型侧重占比与自身账号消耗汇总" title="数据大屏">
-    <!-- 顶部全局控制栏 -->
-    <div class="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3">
-      <div class="flex flex-wrap items-center gap-2">
-        <span class="text-xs font-medium text-muted-foreground">平台筛选</span>
-        <div class="inline-flex rounded-lg bg-muted/60 p-0.5">
-          <button
-            v-for="item in providerOptions"
-            :key="item.value || 'all'"
-            :class="
-              providerVal === item.value
-                ? 'bg-background text-foreground shadow-sm'
-                : 'text-muted-foreground hover:text-foreground'
-            "
-            class="rounded-md px-3 py-1 text-xs font-medium transition-all"
-            type="button"
-            @click="selectProvider(item.value)"
-          >
-            {{ item.label }}
-          </button>
-        </div>
-      </div>
-
-      <div class="flex flex-wrap items-center gap-3">
-        <ElCheckbox v-model="autoRefresh" @change="toggleAutoRefresh">30s 自动刷新</ElCheckbox>
-        <ElTag size="small" type="info">{{ updatedAt }}</ElTag>
-        <ElButton :loading="loading" size="small" type="primary" @click="loadDashboard">刷新</ElButton>
-      </div>
-    </div>
-
-    <!-- 模块一：授权分组号池大盘 -->
-    <ElCard v-loading="loading" class="mb-4 overflow-hidden" shadow="never">
-      <template #header>
-        <div class="flex flex-wrap items-center justify-between gap-3">
-          <div class="flex flex-wrap items-baseline gap-2">
-            <span class="text-sm font-semibold text-foreground">授权分组号池大盘</span>
-            <span class="text-xs text-muted-foreground">
-              仅聚合已授权分组的实时负载与消耗，不含其他供应商明细
+  <Page>
+    <div v-loading="loading" class="sp-workbench-page">
+      <!-- AGY 风格 Page Header -->
+      <div class="sp-page-header">
+        <div>
+          <div class="flex flex-wrap items-center gap-2.5">
+            <h1 class="sp-page-title">实时监控与大盘</h1>
+            <span class="rounded-full border border-border bg-muted/40 px-2.5 py-0.5 text-xs text-muted-foreground">
+              {{ consumeDashData.role === 'admin' ? '管理员全局视角' : '供应商账号视角' }}
             </span>
           </div>
-          <div class="flex flex-wrap items-center gap-2">
-            <div class="inline-flex rounded-lg border border-border bg-muted/40 p-0.5">
-              <button
-                v-for="opt in poolWindowOptions"
-                :key="opt.value"
-                :class="
-                  poolWindowVal === opt.value
-                    ? 'bg-background text-foreground shadow-sm'
-                    : 'text-muted-foreground hover:text-foreground'
-                "
-                class="rounded-md px-2.5 py-1 text-xs font-medium transition-all"
-                type="button"
-                @click="selectPoolWindow(opt.value)"
-              >
-                {{ opt.label }}
-              </button>
-            </div>
-            <ElButton size="small" @click="poolCollapsed = !poolCollapsed">
-              {{ poolCollapsed ? '展开' : '收起' }}
-            </ElButton>
-          </div>
+          <p class="sp-page-subtitle">
+            仅聚合已授权分组的实时负载、吞吐速率与模型消耗侧重，不含其他供应商明细。
+          </p>
         </div>
-      </template>
 
-      <div v-show="!poolCollapsed">
-        <!-- 号池顶层 4 列大字汇总条 -->
-        <div class="grid grid-cols-1 divide-y divide-border rounded-lg border border-border bg-muted/20 sm:grid-cols-2 sm:divide-x sm:divide-y-0 lg:grid-cols-4">
-          <div class="p-4">
+        <div class="flex flex-wrap items-center gap-2">
+          <DateRangeShortcutsPicker
+            v-model="poolWindowFilter"
+            :presets="poolWindowPresets"
+            @change="handlePoolWindowChange"
+          />
+        </div>
+      </div>
+
+      <!-- 模块一：授权分组号池大盘（独立 KPI 网格 + 分组卡片） -->
+      <div class="space-y-4">
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div class="sp-kpi-card">
             <div class="text-xs text-muted-foreground">池子消耗金额</div>
-            <div class="mt-1.5 text-2xl font-bold tracking-tight text-foreground">
+            <div class="mt-2 font-mono-tabular text-2xl font-semibold tracking-tight text-foreground">
               {{ formatDollar(poolSummary.estimatedAmount) }}
             </div>
-            <div class="mt-1 text-xs text-muted-foreground">
+            <div class="mt-1.5 text-xs tabular-nums text-muted-foreground">
               {{ formatCompactNumber(poolSummary.totalTokens) }} tok
             </div>
           </div>
 
-          <div class="p-4">
+          <div class="sp-kpi-card">
             <div class="text-xs text-muted-foreground">池子请求数</div>
-            <div class="mt-1.5 text-2xl font-bold tracking-tight text-foreground">
+            <div class="mt-2 font-mono-tabular text-2xl font-semibold tracking-tight text-foreground">
               {{ poolSummary.requests.toLocaleString() }}
             </div>
-            <div class="mt-1 text-xs text-muted-foreground">
+            <div class="mt-1.5 text-xs tabular-nums text-muted-foreground">
               成功率 {{ poolSummary.successRate.toFixed(1) }}%
             </div>
           </div>
 
-          <div class="p-4">
+          <div class="sp-kpi-card">
             <div class="text-xs text-muted-foreground">实时吞吐</div>
-            <div class="mt-1.5 flex items-baseline gap-1.5">
-              <span class="text-2xl font-bold tracking-tight text-foreground">
+            <div class="mt-2 flex items-baseline gap-1.5">
+              <span class="font-mono-tabular text-2xl font-semibold tracking-tight text-foreground">
                 {{ poolSummary.rpm.toLocaleString() }}
               </span>
               <span class="text-xs font-medium text-muted-foreground">RPM</span>
             </div>
-            <div class="mt-1 text-xs text-muted-foreground">
-              {{ formatCompactNumber(poolSummary.tpm, 1) }} TPM
+            <div class="mt-1.5 text-xs tabular-nums text-muted-foreground">
+              {{ formatCompactNumber(poolSummary.tpm, 1) }} TPM · 每号 {{ perAccountEfficiency.rpm }} RPM / {{ perAccountEfficiency.tpm }} TPM
             </div>
           </div>
 
-          <div class="p-4">
+          <div class="sp-kpi-card">
             <div class="text-xs text-muted-foreground">在途并发 / 容量</div>
-            <div class="mt-1.5 flex flex-wrap items-center gap-2">
-              <span class="text-2xl font-bold tracking-tight text-foreground">
+            <div class="mt-2 flex flex-wrap items-center gap-2">
+              <span class="font-mono-tabular text-2xl font-semibold tracking-tight text-foreground">
                 {{ poolSummary.inFlight.toLocaleString() }}
               </span>
-              <span class="text-sm text-muted-foreground">
+              <span class="font-mono-tabular text-sm text-muted-foreground">
                 / {{ poolSummary.totalConcurrency > 0 ? poolSummary.totalConcurrency.toLocaleString() : '-' }}
               </span>
               <span
                 :class="getLoadBadgeClass(poolSummary.concurrencyPct)"
-                class="rounded-full border px-2 py-0.5 text-xs font-medium"
+                class="tabular-nums"
               >
                 {{ poolSummary.concurrencyPct }}%
               </span>
             </div>
-            <div class="mt-1 text-xs text-muted-foreground">
+            <div class="mt-1.5 text-xs tabular-nums text-muted-foreground">
               在线 {{ poolSummary.readyAccounts.toLocaleString() }} · 冷却 {{ poolSummary.coolingAccounts.toLocaleString() }}
             </div>
           </div>
         </div>
 
-        <!-- 各授权分组独立卡片 -->
+        <!-- 各授权分组模型侧重 -->
         <div v-if="poolGroups.length > 0" class="mt-4 space-y-3">
-          <div
-            v-for="group in poolGroups"
-            :key="group.key"
-            class="rounded-lg border border-border bg-card p-4 transition-colors hover:border-primary/40"
-          >
-            <!-- 分组头部：名称 + 平台标签 + 金额 -->
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <div class="flex items-center gap-2">
-                <span class="text-base font-semibold text-foreground">{{ group.name }}</span>
-                <ElTag v-if="group.provider" effect="plain" size="small" type="primary">
-                  {{ formatProviderLabel(group.provider).toUpperCase() }}
-                </ElTag>
-              </div>
-              <div class="text-lg font-bold tracking-tight text-foreground">
-                {{ formatDollar(group.estimatedAmount) }}
-              </div>
-            </div>
-
-            <!-- 分组 3 列关键指标 -->
-            <div class="mt-3 grid grid-cols-1 gap-3 border-b border-border/70 pb-3 sm:grid-cols-3">
-              <div>
-                <div class="text-xs text-muted-foreground">池子请求数</div>
-                <div class="mt-1 text-sm font-semibold text-foreground">
-                  {{ group.requests.toLocaleString() }} 笔 · {{ formatCompactNumber(group.totalTokens) }} tok
-                </div>
-              </div>
-              <div>
-                <div class="text-xs text-muted-foreground">实时吞吐</div>
-                <div class="mt-1 text-sm font-semibold text-foreground">
-                  {{ group.rpm.toLocaleString() }} RPM · {{ formatCompactNumber(group.tpm, 1) }} TPM
-                </div>
-              </div>
-              <div>
-                <div class="text-xs text-muted-foreground">在途并发 / 容量</div>
-                <div class="mt-1 flex flex-wrap items-center gap-1.5 text-sm font-semibold text-foreground">
-                  <span>
-                    {{ group.inFlight.toLocaleString() }}/{{
-                      group.totalConcurrency > 0 ? group.totalConcurrency.toLocaleString() : '-'
-                    }}
+          <template v-for="group in poolGroups" :key="group.key">
+            <div
+              v-if="group.models.length > 0"
+              class="rounded-lg border border-border bg-card p-4 transition-colors hover:border-primary/40"
+            >
+              <!-- 分组摘要与模型侧重 -->
+              <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="text-xs font-semibold text-foreground">{{ group.name }}</span>
+                  <span class="sp-status-pill is-accent tabular-nums">
+                    {{ group.rpm.toFixed(1) }} RPM
                   </span>
-                  <span
-                    :class="getLoadBadgeClass(group.concurrencyPct)"
-                    class="rounded-full border px-1.5 py-0.5 text-[11px] font-medium leading-none"
-                  >
-                    {{ group.concurrencyPct }}%
-                  </span>
-                  <span class="text-xs font-normal text-muted-foreground">
-                    · 在线 {{ group.readyAccounts.toLocaleString() }} · 冷却 {{ group.coolingAccounts.toLocaleString() }}
+                  <span class="text-xs tabular-nums text-muted-foreground">
+                    在线 {{ group.readyAccounts }} · 冷却 {{ group.coolingAccounts }}
+                    <template v-if="group.readyAccounts > 0">
+                      · 每号 {{ (group.rpm / group.readyAccounts).toFixed(1) }} RPM
+                    </template>
                   </span>
                 </div>
-              </div>
-            </div>
-
-            <!-- 模型侧重：横向彩色分段占比条 + 模型明细列表 -->
-            <div v-if="group.models.length > 0" class="mt-3">
-              <div class="mb-2 flex items-center justify-between">
-                <span class="text-xs font-medium text-muted-foreground">模型侧重</span>
                 <button
                   v-if="group.models.length > 4"
                   class="text-xs font-medium text-primary hover:underline"
@@ -850,109 +798,97 @@ onUnmounted(() => {
                 </div>
               </div>
             </div>
-            <div v-else class="mt-3 text-xs text-muted-foreground">暂无该分组的模型侧重明细</div>
-          </div>
+          </template>
         </div>
 
-        <div v-else class="py-8">
+        <div v-else class="rounded-xl border border-border bg-card py-8">
           <ElEmpty :image-size="64" description="暂无授权分组号池数据" />
         </div>
       </div>
-    </ElCard>
 
-    <!-- 模块二：个人 / 团队消耗与账号状态汇总 -->
-    <ElCard v-loading="loading" class="mb-4" shadow="never">
-      <template #header>
+      <!-- 模块二：个人 / 团队消耗与账号状态汇总 -->
+      <div class="space-y-3 pt-2">
         <div class="flex flex-wrap items-center justify-between gap-3">
+          <span class="text-sm font-semibold text-foreground">账户消耗与状态汇总</span>
           <div class="flex flex-wrap items-center gap-2">
-            <span class="text-xs font-medium text-muted-foreground">消耗时段</span>
-            <div class="inline-flex flex-wrap rounded-lg border border-border bg-muted/40 p-0.5">
-              <button
-                v-for="opt in consumeWindowOptions"
-                :key="opt.value"
-                :class="
-                  consumeWindowVal === opt.value
-                    ? 'bg-background text-foreground shadow-sm'
-                    : 'text-muted-foreground hover:text-foreground'
-                "
-                class="rounded-md px-2.5 py-1 text-xs font-medium transition-all"
-                type="button"
-                @click="selectConsumeWindow(opt.value)"
-              >
-                {{ opt.label }}
-              </button>
+            <span class="text-sm text-muted-foreground">消耗时段</span>
+            <DateRangeShortcutsPicker
+              v-model="consumeWindowFilter"
+              :presets="consumeWindowPresets"
+              @change="handleConsumeWindowChange"
+            />
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div class="sp-kpi-card">
+            <div class="text-xs text-muted-foreground">可调度账号</div>
+            <div class="mt-2 flex items-baseline gap-1">
+              <span class="font-mono-tabular text-2xl font-semibold tracking-tight text-foreground">
+                {{ consumeSummary.readyAcc.toLocaleString() }}
+              </span>
+              <span class="font-mono-tabular text-sm text-muted-foreground">/ {{ consumeSummary.totalAcc.toLocaleString() }}</span>
+            </div>
+            <div class="mt-1.5 text-xs tabular-nums text-muted-foreground">
+              冷却中 {{ consumeSummary.coolingAcc.toLocaleString() }} · 暂停/异常
+              {{ consumeSummary.pausedOrErrorAcc.toLocaleString() }}
             </div>
           </div>
-          <ElTag size="small" type="info">
-            {{ consumeDashData.role === 'admin' ? '管理员全局视角' : '供应商账号视角' }}
-          </ElTag>
-        </div>
-      </template>
 
-      <div class="grid grid-cols-1 divide-y divide-border rounded-lg border border-border bg-muted/10 sm:grid-cols-2 sm:divide-x sm:divide-y-0 lg:grid-cols-4">
-        <div class="p-4">
-          <div class="text-xs text-muted-foreground">可调度账号</div>
-          <div class="mt-1.5 flex items-baseline gap-1">
-            <span class="text-2xl font-bold tracking-tight text-foreground">
-              {{ consumeSummary.readyAcc.toLocaleString() }}
-            </span>
-            <span class="text-sm text-muted-foreground">/ {{ consumeSummary.totalAcc.toLocaleString() }}</span>
+          <div class="sp-kpi-card">
+            <div class="text-xs text-muted-foreground">{{ consumeWindowLabel }}金额</div>
+            <div class="mt-2 font-mono-tabular text-2xl font-semibold tracking-tight text-foreground">
+              {{ formatDollar(consumeSummary.periodAmount) }}
+            </div>
+            <div class="mt-1.5 text-xs tabular-nums text-muted-foreground">
+              <template v-if="consumeSummary.totalAmount > 0">
+                累计 {{ formatDollar(consumeSummary.totalAmount) }}
+              </template>
+              <template v-else>
+                缓存命中率 {{ consumeSummary.cacheHitRate.toFixed(1) }}%
+              </template>
+            </div>
           </div>
-          <div class="mt-1 text-xs text-muted-foreground">
-            冷却中 {{ consumeSummary.coolingAcc.toLocaleString() }} · 暂停/异常
-            {{ consumeSummary.pausedOrErrorAcc.toLocaleString() }}
-          </div>
-        </div>
 
-        <div class="p-4">
-          <div class="text-xs text-muted-foreground">{{ consumeWindowLabel }}金额</div>
-          <div class="mt-1.5 text-2xl font-bold tracking-tight text-foreground">
-            {{ formatDollar(consumeSummary.periodAmount) }}
+          <div class="sp-kpi-card">
+            <div class="text-xs text-muted-foreground">{{ consumeWindowLabel }} Token 用量</div>
+            <div class="mt-2 font-mono-tabular text-2xl font-semibold tracking-tight text-foreground">
+              {{ consumeSummary.periodTokens.toLocaleString() }}
+            </div>
+            <div class="mt-1.5 text-xs tabular-nums text-muted-foreground">
+              <template v-if="consumeSummary.lifetimeTokens > 0">
+                累计 {{ consumeSummary.lifetimeTokens.toLocaleString() }}
+              </template>
+              <template v-else>
+                输入 {{ formatCompactNumber(consumeSummary.inputTokens) }} · 缓存读
+                {{ formatCompactNumber(consumeSummary.cacheRead) }}
+              </template>
+            </div>
           </div>
-          <div class="mt-1 text-xs text-muted-foreground">
-            <template v-if="consumeSummary.totalAmount > 0">
-              累计 {{ formatDollar(consumeSummary.totalAmount) }}
-            </template>
-            <template v-else>
-              缓存命中率 {{ consumeSummary.cacheHitRate.toFixed(1) }}%
-            </template>
-          </div>
-        </div>
 
-        <div class="p-4">
-          <div class="text-xs text-muted-foreground">{{ consumeWindowLabel }} Token 用量</div>
-          <div class="mt-1.5 text-2xl font-bold tracking-tight text-foreground">
-            {{ consumeSummary.periodTokens.toLocaleString() }}
+          <div
+            class="sp-kpi-card is-clickable"
+            role="button"
+            tabindex="0"
+            @click="goToBannedAccounts"
+            @keydown.enter="goToBannedAccounts"
+          >
+            <div class="flex items-center justify-between">
+              <span class="text-xs text-muted-foreground">已封禁账号</span>
+              <span
+                v-if="consumeSummary.bannedAcc > 0"
+                class="sp-badge-red rounded-full px-2 py-0.5 text-[10px] font-medium"
+              >
+                待归档
+              </span>
+            </div>
+            <div class="mt-2 font-mono-tabular text-2xl font-semibold tracking-tight text-foreground">
+              {{ consumeSummary.bannedAcc.toLocaleString() }}
+            </div>
+            <div class="mt-1.5 text-xs text-muted-foreground">TOS 停用 · 组织禁用 · 点击筛选</div>
           </div>
-          <div class="mt-1 text-xs text-muted-foreground">
-            <template v-if="consumeSummary.lifetimeTokens > 0">
-              累计 {{ consumeSummary.lifetimeTokens.toLocaleString() }}
-            </template>
-            <template v-else>
-              输入 {{ formatCompactNumber(consumeSummary.inputTokens) }} · 缓存读
-              {{ formatCompactNumber(consumeSummary.cacheRead) }}
-            </template>
-          </div>
-        </div>
-
-        <div
-          class="cursor-pointer p-4 transition-colors hover:bg-muted/30"
-          role="button"
-          tabindex="0"
-          @click="goToBannedAccounts"
-          @keydown.enter="goToBannedAccounts"
-        >
-          <div class="flex items-center justify-between">
-            <span class="text-xs text-muted-foreground">已封禁账号</span>
-            <ElTag v-if="consumeSummary.bannedAcc > 0" size="small" type="danger">待归档</ElTag>
-          </div>
-          <div class="mt-1.5 text-2xl font-bold tracking-tight text-foreground">
-            {{ consumeSummary.bannedAcc.toLocaleString() }}
-          </div>
-          <div class="mt-1 text-xs text-muted-foreground">TOS 停用 · 组织禁用 · 点击筛选</div>
         </div>
       </div>
-    </ElCard>
 
     <!-- 模块三：时间桶趋势与模型分布图 -->
     <ElRow :gutter="16" class="mb-4 items-stretch">
@@ -961,7 +897,7 @@ onUnmounted(() => {
           <template #header>
             <div class="flex items-center justify-between">
               <span class="font-medium">请求吞吐与异常趋势（{{ consumeWindowLabel }}）</span>
-              <ElTag size="small" type="info">{{ trendBuckets.length }} 个时间桶</ElTag>
+              <ElTag type="info">{{ trendBuckets.length }} 个时间桶</ElTag>
             </div>
           </template>
           <div class="relative h-[280px] w-full">
@@ -978,7 +914,7 @@ onUnmounted(() => {
           <template #header>
             <div class="flex items-center justify-between">
               <span class="font-medium">模型请求排行 (Top 8)</span>
-              <ElTag size="small" type="info">{{ topModels.length }} 个模型</ElTag>
+              <ElTag type="info">{{ topModels.length }} 个模型</ElTag>
             </div>
           </template>
           <div class="relative h-[280px] w-full">
@@ -990,13 +926,6 @@ onUnmounted(() => {
         </ElCard>
       </ElCol>
     </ElRow>
-
-    <ElAlert
-      :closable="false"
-      description="1. 号池大盘聚合展示已授权分组的实时吞吐、在途并发/容量与各模型消耗侧重占比；2. 实时 RPM / TPM 基于最近滑动窗口采样；3. 缓存命中率 = 缓存读取 Token / (输入 Token + 缓存读取 Token)；4. 点击「已封禁账号」卡片可直接跳转账号列表筛选待归档账号。"
-      show-icon
-      title="指标统计口径说明"
-      type="info"
-    />
+    </div>
   </Page>
 </template>

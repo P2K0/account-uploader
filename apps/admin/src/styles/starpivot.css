@@ -1,54 +1,430 @@
 /**
  * 星枢（StarPivot）全局设计规范覆盖层
- * 借鉴现代工作台的克制层级与 1px 细边框美学，保留 Vben 主题色与明暗模式动态切换能力
+ * 对齐量序云 · AGY 工作台（Vercel Geist / shadcn/ui 中性炭黑 Dark Workbench）风格：
+ * - OKLCH 中性炭黑层级 + 10% 纯白细线（Hairline Borders）
+ * - 高对比反白主按钮 + 克制语义色微标签
+ * - 等宽数字遥测（Tabular Nums）与高信息密度表格
  */
 
 :root {
-  --sp-border-subtle: rgba(15, 23, 42, 0.08);
-  --sp-border-strong: rgba(15, 23, 42, 0.14);
+  /* Vben / Tailwind HSL 色阶（浅色中性白灰工作台，与暗黑炭黑体系同源） */
+  --background: 0 0% 98%;
+  --background-deep: 240 5% 96%;
+  --foreground: 240 10% 4%;
+  --card: 0 0% 100%;
+  --card-foreground: 240 10% 4%;
+  --popover: 0 0% 100%;
+  --popover-foreground: 240 10% 4%;
+  --secondary: 240 5% 96%;
+  --secondary-foreground: 240 6% 10%;
+  --muted: 240 5% 96%;
+  --muted-foreground: 240 4% 46%;
+  --accent: 240 5% 96%;
+  --accent-foreground: 240 6% 10%;
+  --border: 240 6% 4% / 0.08;
+  --input: 240 6% 4% / 0.14;
+  --primary: 199 89% 48%;
+  --primary-foreground: 0 0% 100%;
+  --header: 0 0% 98%;
+  --sidebar: 240 5% 96%;
+  --sidebar-deep: 240 5% 96%;
+  --menu: 240 5% 96%;
+  --menu-background: 240 5% 96%;
+
+  /* Element Plus 浅色模式全局 Token（对齐中性白灰与统一语义色） */
+  --el-bg-color: #ffffff;
+  --el-bg-color-page: #fafafa;
+  --el-bg-color-overlay: #ffffff;
+  --el-fill-color: #f4f4f5;
+  --el-fill-color-light: #f4f4f5;
+  --el-fill-color-lighter: #fafafa;
+  --el-fill-color-extra-light: #fafafa;
+  --el-fill-color-dark: #e4e4e7;
+  --el-fill-color-darker: #d4d4d8;
+  --el-border-color: rgba(9, 9, 11, 0.1);
+  --el-border-color-light: rgba(9, 9, 11, 0.08);
+  --el-border-color-lighter: rgba(9, 9, 11, 0.06);
+  --el-border-color-extra-light: rgba(9, 9, 11, 0.04);
+  --el-text-color-primary: #09090b;
+  --el-text-color-regular: #3f3f46;
+  --el-text-color-secondary: #71717a;
+  --el-text-color-placeholder: #a1a1aa;
+  --el-color-primary: #0284c7;
+  --el-color-primary-light-3: #38bdf8;
+  --el-color-primary-light-5: #7dd3fc;
+  --el-color-primary-light-7: #bae6fd;
+  --el-color-primary-light-8: #e0f2fe;
+  --el-color-primary-light-9: rgba(2, 132, 199, 0.1);
+  --el-color-primary-dark-2: #0369a1;
+  --el-color-success: #16a34a;
+  --el-color-success-light-9: rgba(22, 163, 74, 0.1);
+  --el-color-warning: #d97706;
+  --el-color-warning-light-9: rgba(217, 119, 6, 0.1);
+  --el-color-danger: #dc2626;
+  --el-color-danger-light-9: rgba(220, 38, 38, 0.1);
+  --el-color-info: #71717a;
+  --el-color-info-light-9: rgba(113, 113, 122, 0.1);
+
+  --sp-bg: #fafafa;
+  --sp-sidebar: #f4f4f5;
+  --sp-well: #f4f4f5;
+  --sp-surface: #ffffff;
+  --sp-surface-2: #f4f4f5;
   --sp-surface-elevated: #ffffff;
-  --sp-surface-muted: #f4f6f9;
-  --sp-card-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --sp-surface-muted: #e4e4e7;
+
+  --sp-border-subtle: rgba(9, 9, 11, 0.08);
+  --sp-border-strong: rgba(9, 9, 11, 0.16);
+  --sp-hover: rgba(9, 9, 11, 0.04);
+  --sp-table-row-hover: #f4f4f5;
+  --sp-edge: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --sp-card-shadow: 0 1px 2px rgba(9, 9, 11, 0.04);
+  --sp-pop-shadow: 0 0 0 1px var(--sp-border-strong), 0 18px 48px rgba(9, 9, 11, 0.12);
+
+  --sp-t1: #09090b;
+  --sp-t2: #3f3f46;
+  --sp-t3: #71717a;
+  --sp-t4: #a1a1aa;
+
+  --sp-accent: #0284c7;
+  --sp-accent-contrast: #ffffff;
+  --sp-green: #16a34a;
+  --sp-yellow: #d97706;
+  --sp-red: #dc2626;
+  --sp-indigo: #4f46e5;
+  --sp-cache: #7c3aed;
+  --sp-claude: #c25e3e;
+  --sp-fresh: #e4e4e7;
+
+  --sp-primary-btn-bg: #171717;
+  --sp-primary-btn-fg: #fafafa;
+  --sp-primary-btn-hover: #262626;
+  --sp-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 }
 
 html.dark {
-  /* 星枢深空曜石冷灰阶：与纯黑区分，保持通透的科技秩序感 */
-  --background: 222 18% 7%;
-  --background-deep: 224 20% 5%;
-  --card: 222 16% 10%;
-  --popover: 222 16% 11%;
-  --muted: 222 14% 14%;
-  --accent: 222 14% 16%;
-  --border: 220 14% 18%;
-  --input: 220 14% 20%;
+  /* Vben / Tailwind HSL 色阶全量映射到中性炭黑 AGY Console 色系 */
+  --background: 0 0% 4%;
+  --background-deep: 0 0% 9%;
+  --foreground: 0 0% 98%;
+  --card: 0 0% 9%;
+  --card-foreground: 0 0% 98%;
+  --popover: 0 0% 9%;
+  --popover-foreground: 0 0% 98%;
+  --secondary: 0 0% 15%;
+  --secondary-foreground: 0 0% 98%;
+  --muted: 0 0% 15%;
+  --muted-foreground: 0 0% 64%;
+  --accent: 0 0% 15%;
+  --accent-foreground: 0 0% 98%;
+  --border: 0 0% 100% / 0.1;
+  --input: 0 0% 100% / 0.15;
+  --primary: 199 89% 48%;
+  --primary-foreground: 0 0% 9%;
+  --header: 0 0% 4%;
+  --sidebar: 0 0% 9%;
+  --sidebar-deep: 0 0% 9%;
+  --menu: 0 0% 9%;
+  --menu-background: 0 0% 9%;
 
-  --sp-border-subtle: rgba(226, 232, 240, 0.08);
-  --sp-border-strong: rgba(226, 232, 240, 0.15);
-  --sp-surface-elevated: hsl(222 16% 10%);
-  --sp-surface-muted: hsl(222 14% 14%);
-  --sp-card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03);
+  /* Element Plus 暗黑模式全局 Token 全量映射到中性炭黑（消除默认蓝灰底色） */
+  --el-bg-color: #171717;
+  --el-bg-color-page: #0a0a0a;
+  --el-bg-color-overlay: #1c1c1e;
+  --el-fill-color: #262626;
+  --el-fill-color-light: #1f1f22;
+  --el-fill-color-lighter: #1a1a1d;
+  --el-fill-color-extra-light: #141416;
+  --el-fill-color-dark: #2e2e32;
+  --el-fill-color-darker: #36363b;
+  --el-fill-color-blank: transparent;
+  --el-border-color: rgba(255, 255, 255, 0.1);
+  --el-border-color-light: rgba(255, 255, 255, 0.08);
+  --el-border-color-lighter: rgba(255, 255, 255, 0.06);
+  --el-border-color-extra-light: rgba(255, 255, 255, 0.04);
+  --el-text-color-primary: #fafafa;
+  --el-text-color-regular: #d4d4d8;
+  --el-text-color-secondary: #a1a1aa;
+  --el-text-color-placeholder: #71717a;
+  --el-color-primary: #38bdf8;
+  --el-color-primary-light-3: #7dd3fc;
+  --el-color-primary-light-5: #0284c7;
+  --el-color-primary-light-7: #0369a1;
+  --el-color-primary-light-8: #075985;
+  --el-color-primary-light-9: rgba(56, 189, 248, 0.12);
+  --el-color-primary-dark-2: #0ea5e9;
+  --el-color-success: #34d399;
+  --el-color-success-light-9: rgba(52, 211, 153, 0.12);
+  --el-color-warning: #fbbf24;
+  --el-color-warning-light-9: rgba(251, 191, 36, 0.12);
+  --el-color-danger: #f87171;
+  --el-color-danger-light-9: rgba(248, 113, 113, 0.12);
+  --el-color-info: #a1a1aa;
+  --el-color-info-light-9: rgba(161, 161, 170, 0.12);
+
+  --sp-bg: #0a0a0a;
+  --sp-sidebar: #171717;
+  --sp-well: #141414;
+  --sp-surface: #171717;
+  --sp-surface-2: #1f1f1f;
+  --sp-surface-elevated: #171717;
+  --sp-surface-muted: #262626;
+
+  --sp-border-subtle: rgba(255, 255, 255, 0.1);
+  --sp-border-strong: rgba(255, 255, 255, 0.18);
+  --sp-hover: rgba(255, 255, 255, 0.05);
+  --sp-table-row-hover: #202022;
+  --sp-edge: inset 0 1px 0 rgba(255, 255, 255, 0.03);
+  --sp-card-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --sp-pop-shadow: 0 0 0 1px var(--sp-border-strong), 0 20px 50px rgba(0, 0, 0, 0.72);
+
+  --sp-t1: #fafafa;
+  --sp-t2: #d4d4d8;
+  --sp-t3: #a1a1aa;
+  --sp-t4: #71717a;
+
+  --sp-accent: #38bdf8;
+  --sp-accent-contrast: #082f49;
+  --sp-green: #34d399;
+  --sp-yellow: #fbbf24;
+  --sp-red: #f87171;
+  --sp-indigo: #818cf8;
+  --sp-cache: #a78bfa;
+  --sp-claude: #de7d5c;
+  --sp-fresh: #27272a;
+
+  --sp-primary-btn-bg: #ebebeb;
+  --sp-primary-btn-fg: #171717;
+  --sp-primary-btn-hover: #ffffff;
 }
 
-/* 全局抗锯齿与数字等宽对齐（适用于 RPM、配额、金额与表格指标） */
+/* 全局字体栈、抗锯齿与等宽数字对齐 */
 body {
+  font-family:
+    'Geist Variable',
+    'Inter Variable',
+    'PingFang SC',
+    'Hiragino Sans GB',
+    'Microsoft YaHei',
+    ui-sans-serif,
+    system-ui,
+    sans-serif;
+  font-size: 13px;
+  font-feature-settings: 'cv11', 'ss01';
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
 
 .tabular-nums,
+.font-mono-tabular,
 .el-table__body td,
 .el-statistic__number {
   font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum';
 }
 
-/* 卡片克制化：用 1px 细边框与微弱高光替代厚重阴影 */
+.font-mono-tabular {
+  font-family:
+    'Geist Mono Variable',
+    'JetBrains Mono',
+    ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    Monaco,
+    Consolas,
+    monospace;
+}
+
+/* Vben 壳层（侧边栏 / 顶栏 / 标签栏 / 主背景）明暗统一跟随 --sp-* 令牌 */
+body,
+#app,
+main {
+  background-color: var(--sp-bg);
+}
+
+aside,
+.vben-sidebar {
+  background-color: var(--sp-sidebar) !important;
+  border-color: var(--sp-border-subtle) !important;
+}
+
+header {
+  background-color: var(--sp-bg) !important;
+  border-color: var(--sp-border-subtle) !important;
+}
+
+/* 折叠面板（ElCollapse）、数字步进器（ElInputNumber）、复选框（ElCheckbox）明暗统一中性化 */
+.el-collapse {
+  --el-collapse-border-color: var(--sp-border-subtle);
+  --el-collapse-header-bg-color: var(--sp-surface-2);
+  --el-collapse-content-bg-color: var(--sp-surface);
+  --el-collapse-header-text-color: var(--sp-t1);
+  --el-collapse-content-text-color: var(--sp-t2);
+  border: 1px solid var(--sp-border-subtle);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.el-collapse-item__header {
+  padding: 0 14px;
+  font-size: 13px;
+  font-weight: 500;
+  background-color: var(--sp-surface-2) !important;
+  color: var(--sp-t1) !important;
+  border-bottom-color: var(--sp-border-subtle) !important;
+}
+
+.el-collapse-item__wrap {
+  background-color: var(--sp-surface) !important;
+  border-bottom-color: var(--sp-border-subtle) !important;
+}
+
+.el-collapse-item__content {
+  padding: 14px;
+  color: var(--sp-t2);
+}
+
+.el-input-number__decrease,
+.el-input-number__increase {
+  background-color: var(--sp-surface-2) !important;
+  border-color: var(--sp-border-subtle) !important;
+  color: var(--sp-t2) !important;
+}
+
+.el-input-number__decrease:hover,
+.el-input-number__increase:hover {
+  color: var(--sp-t1) !important;
+  background-color: var(--sp-surface-muted) !important;
+}
+
+.el-checkbox__label {
+  color: var(--sp-t2) !important;
+}
+
+.el-checkbox__input.is-checked + .el-checkbox__label {
+  color: var(--sp-t1) !important;
+}
+
+html.dark .el-checkbox__inner {
+  background-color: rgba(255, 255, 255, 0.06);
+  border-color: var(--sp-border-strong);
+}
+
+.el-checkbox__input.is-checked .el-checkbox__inner {
+  background-color: var(--sp-primary-btn-bg);
+  border-color: var(--sp-primary-btn-bg);
+}
+
+.el-checkbox__input.is-checked .el-checkbox__inner::after {
+  border-color: var(--sp-primary-btn-fg);
+}
+
+.vben-tabs-bar,
+[data-tabbar] {
+  background-color: var(--sp-bg) !important;
+  border-color: var(--sp-border-subtle) !important;
+}
+
+/* Vben 侧边栏菜单项：浅色与深色模式统一 8px 圆角与左右留白，避免贴边 */
+.vben-menu-item,
+.vben-sub-menu-content {
+  border-radius: 8px !important;
+  margin-inline: 8px !important;
+  transition: background-color 0.15s var(--sp-ease-out), color 0.15s var(--sp-ease-out);
+}
+
+.vben-menu.is-collapse .vben-menu-item,
+.vben-menu.is-collapse .vben-sub-menu-content {
+  margin-inline: 6px !important;
+}
+
+.vben-menu-item.is-active {
+  background-color: var(--sp-hover) !important;
+  color: var(--sp-t1) !important;
+  font-weight: 500;
+}
+
+html.dark .vben-menu-item.is-active {
+  background-color: rgba(255, 255, 255, 0.08) !important;
+}
+
+/* 扁平工作台页面容器：去外层重边框，直接铺在主画布上 */
+.sp-workbench-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.sp-page-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.sp-page-title {
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+  color: var(--sp-t1);
+}
+
+.sp-page-subtitle {
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--sp-t3);
+}
+
+/* AGY 风格独立 KPI 卡片网格 */
+.sp-kpi-card {
+  border-radius: 14px;
+  border: 1px solid var(--sp-border-subtle);
+  background-color: var(--sp-surface);
+  padding: 16px 20px;
+  transition: border-color 0.2s var(--sp-ease-out), background-color 0.2s var(--sp-ease-out);
+}
+
+.sp-kpi-card:hover {
+  border-color: var(--sp-border-strong);
+}
+
+.sp-kpi-card.is-clickable {
+  cursor: pointer;
+}
+
+.sp-kpi-card.is-active {
+  border-color: color-mix(in srgb, var(--sp-accent) 48%, transparent);
+  background-color: color-mix(in srgb, var(--sp-accent) 6%, transparent);
+}
+
+/* 极细 4px 配额/负载进度条 */
+.sp-mini-bar {
+  height: 4px;
+  width: 100%;
+  overflow: hidden;
+  border-radius: 9999px;
+  background-color: var(--sp-fresh);
+}
+
+.sp-mini-bar__fill {
+  height: 100%;
+  border-radius: 9999px;
+  transition: width 0.25s var(--sp-ease-out), background-color 0.25s var(--sp-ease-out);
+}
+
+/* 卡片克制化：14px 圆角 + 1px 10% 白细线边框，去除厚重阴影 */
 .el-card {
   --el-card-border-color: var(--sp-border-subtle);
-  --el-card-border-radius: 12px;
-  --el-card-padding: 18px 20px;
+  --el-card-border-radius: 14px;
+  --el-card-padding: 16px 20px;
+  --el-card-bg-color: var(--sp-surface);
   border: 1px solid var(--sp-border-subtle);
   box-shadow: var(--sp-card-shadow) !important;
-  transition: border-color 0.2s ease, background-color 0.2s ease;
+  transition:
+    border-color 0.2s var(--sp-ease-out),
+    background-color 0.2s var(--sp-ease-out);
 }
 
 .el-card:hover {
@@ -61,27 +437,231 @@ body {
   font-weight: 600;
 }
 
+/* 弹窗 / 抽屉 / 气泡浮层强描边与深邃阴影 */
+.el-dialog,
+.el-drawer,
+.el-popover.el-popper {
+  --el-dialog-bg-color: var(--sp-surface);
+  --el-bg-color: var(--sp-surface);
+  border: 1px solid var(--sp-border-strong);
+  border-radius: 14px;
+  box-shadow: var(--sp-pop-shadow) !important;
+}
+
 /* 表格高信息密度与清晰表头 */
 .el-table {
   --el-table-border-color: var(--sp-border-subtle);
-  --el-table-header-bg-color: var(--sp-surface-muted);
+  --el-table-header-bg-color: var(--sp-well);
+  --el-table-bg-color: var(--sp-surface);
+  --el-table-tr-bg-color: var(--sp-surface);
+  /* 必须使用不透明悬停底色，否则 fixed 固定列 hover 时会透出底层滚动单元格 */
+  --el-table-row-hover-bg-color: var(--sp-table-row-hover);
+  border: 1px solid var(--sp-border-subtle);
   border-radius: 10px;
   overflow: hidden;
 }
 
 .el-table th.el-table__cell {
   font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
+  font-weight: 500;
+  color: var(--sp-t3);
+  letter-spacing: 0.01em;
 }
 
-/* 标签与按钮圆角统一收敛 */
+/* 输入框与选择器明暗统一极简描边 */
+.el-input__wrapper,
+.el-select__wrapper,
+.el-textarea__inner {
+  box-shadow: 0 0 0 1px var(--sp-border-subtle) inset !important;
+  border-radius: 8px;
+}
+
+.el-input__wrapper:hover,
+.el-select__wrapper:hover,
+.el-textarea__inner:hover {
+  box-shadow: 0 0 0 1px var(--sp-border-strong) inset !important;
+}
+
+.el-input__wrapper.is-focus,
+.el-select__wrapper.is-focused,
+.el-textarea__inner:focus {
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--sp-t1) 36%, transparent) inset !important;
+}
+
+html.dark .el-input__wrapper,
+html.dark .el-select__wrapper,
+html.dark .el-textarea__inner {
+  background-color: rgba(255, 255, 255, 0.045) !important;
+}
+
+/* 分段单选按钮对齐 shadcn TabsList 胶囊质感（明暗通用） */
+.el-radio-group {
+  background-color: var(--sp-surface-2);
+  border: 1px solid var(--sp-border-subtle);
+  border-radius: 8px;
+  padding: 2px;
+}
+
+.el-radio-button__inner {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  border-radius: 6px !important;
+  color: var(--sp-t3);
+  font-weight: 500;
+}
+
+.el-radio-button__original-radio:checked + .el-radio-button__inner {
+  background-color: var(--sp-surface) !important;
+  color: var(--sp-t1) !important;
+  box-shadow:
+    inset 0 0 0 1px var(--sp-border-subtle),
+    0 1px 2px rgba(9, 9, 11, 0.08) !important;
+}
+
+html.dark .el-radio-button__original-radio:checked + .el-radio-button__inner {
+  background-color: rgba(255, 255, 255, 0.14) !important;
+  color: #fafafa !important;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.14),
+    0 1px 2px rgba(0, 0, 0, 0.35) !important;
+}
+
+/* 标签与按钮规范：高对比反白主按钮 + 克制半透明描边次要按钮 */
 .el-tag {
   border-radius: 6px;
 }
 
 .el-button {
+  height: 34px;
+  padding: 0 14px;
+  font-size: 13px;
+  line-height: 1;
   border-radius: 8px;
+  font-weight: 500;
+  transition:
+    transform 0.15s var(--sp-ease-out),
+    border-color 0.15s var(--sp-ease-out),
+    background 0.15s var(--sp-ease-out),
+    color 0.15s var(--sp-ease-out);
+}
+
+/* 紧凑按钮（用于表格操作列等高密度场景，保证可读与点击热区） */
+.el-button--small {
+  height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+  border-radius: 6px;
+}
+
+.el-button--large {
+  height: 40px;
+  padding: 0 18px;
+  font-size: 14px;
+  border-radius: 8px;
+}
+
+.el-button.is-circle {
+  width: 34px;
+  padding: 0;
+}
+
+.el-button--small.is-circle {
+  width: 28px;
+  padding: 0;
+}
+
+.el-button.is-link,
+.el-button.is-text {
+  height: auto;
+  padding: 2px 4px;
+  font-size: 13px;
+}
+
+.el-button--default:not(.is-link):not(.is-text):not(.is-plain) {
+  background-color: var(--sp-surface);
+  border-color: var(--sp-border-strong);
+  color: var(--sp-t1);
+}
+
+.el-button--default:not(.is-link):not(.is-text):not(.is-plain):hover {
+  background-color: var(--sp-hover);
+  border-color: var(--sp-border-strong);
+}
+
+html.dark .el-button--default:not(.is-link):not(.is-text):not(.is-plain) {
+  background-color: rgba(255, 255, 255, 0.05);
+}
+
+html.dark .el-button--default:not(.is-link):not(.is-text):not(.is-plain):hover {
+  background-color: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.25);
+}
+
+.el-button--primary:not(.is-link):not(.is-text):not(.is-plain) {
+  border: 1px solid transparent;
+  background: var(--sp-primary-btn-bg);
+  color: var(--sp-primary-btn-fg);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.24);
+}
+
+.el-button--primary:not(.is-link):not(.is-text):not(.is-plain):hover,
+.el-button--primary:not(.is-link):not(.is-text):not(.is-plain):focus-visible {
+  background: var(--sp-primary-btn-hover);
+  color: var(--sp-primary-btn-fg);
+}
+
+.el-button--primary:not(.is-link):not(.is-text):not(.is-plain).is-disabled {
+  opacity: 0.45;
+  background: var(--sp-primary-btn-bg);
+  color: var(--sp-primary-btn-fg);
+}
+
+/* 统一语义状态胶囊（999px 圆角 + 5px 状态圆点） */
+.sp-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border-radius: 999px;
+  padding: 2px 8px 2px 7px;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.sp-status-pill::before {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: currentColor;
+  flex-shrink: 0;
+}
+
+.sp-status-pill.is-green {
+  color: var(--sp-green);
+  background: color-mix(in srgb, var(--sp-green) 15%, transparent);
+}
+
+.sp-status-pill.is-yellow {
+  color: var(--sp-yellow);
+  background: color-mix(in srgb, var(--sp-yellow) 15%, transparent);
+}
+
+.sp-status-pill.is-red {
+  color: var(--sp-red);
+  background: color-mix(in srgb, var(--sp-red) 15%, transparent);
+}
+
+.sp-status-pill.is-accent {
+  color: var(--sp-accent);
+  background: color-mix(in srgb, var(--sp-accent) 15%, transparent);
+}
+
+.sp-status-pill.is-muted {
+  color: var(--sp-t3);
+  background: color-mix(in srgb, var(--sp-t3) 14%, transparent);
 }
 
 /* 星枢双通道网关状态胶囊 */
@@ -95,10 +675,10 @@ body {
   font-size: 12px;
   line-height: 1;
   border: 1px solid var(--sp-border-subtle);
-  background: var(--sp-surface-muted);
+  background: var(--sp-surface-2);
   color: inherit;
   user-select: none;
-  transition: border-color 0.2s ease;
+  transition: border-color 0.2s var(--sp-ease-out);
 }
 
 .sp-gateway-pill:hover {
@@ -113,15 +693,85 @@ body {
 }
 
 .sp-status-dot.is-online {
-  background-color: #10b981;
-  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.16);
+  background-color: var(--sp-green);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--sp-green) 18%, transparent);
 }
 
 .sp-status-dot.is-offline {
-  background-color: #f59e0b;
-  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.16);
+  background-color: var(--sp-yellow);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--sp-yellow) 18%, transparent);
 }
 
 .sp-status-dot.is-idle {
-  background-color: #64748b;
+  background-color: var(--sp-t3);
+}
+
+/* 深色模式下增强进度条轨道可见度，避免 0% 时轨道隐身 */
+html.dark .el-progress-bar__outer {
+  background-color: var(--sp-fresh);
+}
+
+.sp-gateway-pill.is-clickable {
+  cursor: pointer;
+}
+
+.sp-gateway-pill .sp-countdown {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 全局统一语义文本、进度条填充、微标签与批量操作条（消除各页面硬编码 Tailwind 色值） */
+.sp-text-green {
+  color: var(--sp-green);
+}
+
+.sp-text-yellow {
+  color: var(--sp-yellow);
+}
+
+.sp-text-red {
+  color: var(--sp-red);
+}
+
+.sp-text-accent {
+  color: var(--sp-accent);
+}
+
+.sp-bar-green {
+  background-color: var(--sp-green);
+}
+
+.sp-bar-yellow {
+  background-color: var(--sp-yellow);
+}
+
+.sp-bar-red {
+  background-color: var(--sp-red);
+}
+
+.sp-bar-accent {
+  background-color: var(--sp-accent);
+}
+
+.sp-badge-indigo {
+  color: var(--sp-indigo);
+  background: color-mix(in srgb, var(--sp-indigo) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--sp-indigo) 30%, transparent);
+}
+
+.sp-badge-red {
+  color: var(--sp-red);
+  background: color-mix(in srgb, var(--sp-red) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--sp-red) 35%, transparent);
+}
+
+.sp-filter-pill.is-active {
+  color: var(--sp-accent);
+  background: color-mix(in srgb, var(--sp-accent) 12%, transparent);
+  border-color: color-mix(in srgb, var(--sp-accent) 45%, transparent);
+}
+
+.sp-selection-bar {
+  background: color-mix(in srgb, var(--sp-accent) 9%, var(--sp-surface));
+  border: 1px solid color-mix(in srgb, var(--sp-accent) 30%, transparent);
+  color: var(--sp-accent);
 }

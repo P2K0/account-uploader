@@ -17,8 +17,8 @@ import { RouterView } from 'vue-router';
 
 <style scoped>
 .orbital-auth-root {
-  background: radial-gradient(circle at 50% 0%, #111c38 0%, #070b16 55%, #04060d 100%);
-  color: #e6edf7;
+  background-color: var(--sp-bg);
+  color: var(--sp-t1);
 }
 
 .orbital-grid {
@@ -26,33 +26,33 @@ import { RouterView } from 'vue-router';
   inset: 0;
   pointer-events: none;
   background-image:
-    linear-gradient(to right, rgb(148 163 184 / 5%) 1px, transparent 1px),
-    linear-gradient(to bottom, rgb(148 163 184 / 5%) 1px, transparent 1px);
+    linear-gradient(to right, var(--sp-border-subtle) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--sp-border-subtle) 1px, transparent 1px);
   background-size: 48px 48px;
-  mask-image: radial-gradient(ellipse at center, black 35%, transparent 80%);
+  mask-image: radial-gradient(ellipse at center, black 30%, transparent 78%);
 }
 
 .orbital-glow {
   position: absolute;
   border-radius: 9999px;
-  filter: blur(90px);
+  filter: blur(96px);
   pointer-events: none;
 }
 
 .orbital-glow-1 {
   top: -120px;
   left: 50%;
-  width: 540px;
-  height: 360px;
-  background: rgb(56 189 248 / 18%);
+  width: 520px;
+  height: 340px;
+  background: color-mix(in srgb, var(--sp-accent) 12%, transparent);
   transform: translateX(-50%);
 }
 
 .orbital-glow-2 {
   right: -80px;
   bottom: -100px;
-  width: 380px;
-  height: 380px;
-  background: rgb(99 102 241 / 16%);
+  width: 360px;
+  height: 360px;
+  background: color-mix(in srgb, var(--sp-indigo) 10%, transparent);
 }
 </style>

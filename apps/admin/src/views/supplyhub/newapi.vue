@@ -192,7 +192,7 @@ onActivated(() => {
 </script>
 
 <template>
-  <Page description="Supply Hub API Key 渠道 (NewAPI)：站点测速、渠道探测与资源同步" title="API Key 渠道">
+  <Page>
     <ElRow :gutter="16" class="mb-4">
       <ElCol :lg="6" :sm="12" :xs="24" class="mb-3 lg:mb-0">
         <ElCard shadow="never">
@@ -230,20 +230,20 @@ onActivated(() => {
 
       <ElTabs v-model="activeTab">
         <ElTabPane label="渠道列表" name="channels">
-          <ElTable :data="channelList" border size="small">
+          <ElTable :data="channelList" border>
             <ElTableColumn label="渠道名称" prop="name" show-overflow-tooltip min-width="160" />
             <ElTableColumn label="协议" prop="protocol" width="110" />
             <ElTableColumn label="状态" width="90">
               <template #default="{ row }">
-                <ElTag :type="row.enabled ? 'success' : 'info'" size="small">
+                <ElTag :type="row.enabled ? 'success' : 'info'">
                   {{ row.enabled ? '启用' : '停用' }}
                 </ElTag>
               </template>
             </ElTableColumn>
             <ElTableColumn label="操作" width="200">
               <template #default="{ row }">
-                <ElButton link size="small" type="primary" @click="openProbeDialog(row)">探测</ElButton>
-                <ElButton link size="small" type="primary" @click="toggleChannel(row)">
+                <ElButton link type="primary" @click="openProbeDialog(row)">探测</ElButton>
+                <ElButton link type="primary" @click="toggleChannel(row)">
                   {{ row.enabled ? '停用' : '启用' }}
                 </ElButton>
               </template>
@@ -252,7 +252,7 @@ onActivated(() => {
         </ElTabPane>
 
         <ElTabPane label="聚合站点" name="sites">
-          <ElTable :data="siteList" border size="small">
+          <ElTable :data="siteList" border>
             <ElTableColumn label="站点名称" prop="name" show-overflow-tooltip min-width="160" />
             <ElTableColumn label="地址" prop="base_url" show-overflow-tooltip min-width="220" />
             <ElTableColumn label="实时 RPM / TPM" width="150">
@@ -260,24 +260,24 @@ onActivated(() => {
             </ElTableColumn>
             <ElTableColumn label="操作" width="120">
               <template #default="{ row }">
-                <ElButton link size="small" type="primary" @click="testSite(row.id)">测速</ElButton>
+                <ElButton link type="primary" @click="testSite(row.id)">测速</ElButton>
               </template>
             </ElTableColumn>
           </ElTable>
         </ElTabPane>
 
         <ElTabPane label="同步任务" name="tasks">
-          <ElTable :data="taskList" border size="small">
+          <ElTable :data="taskList" border>
             <ElTableColumn label="任务 ID" prop="id" show-overflow-tooltip width="180" />
             <ElTableColumn label="状态" width="120">
               <template #default="{ row }">
-                <ElTag size="small">{{ TASK_STATUS_LABEL[row.status] || row.status || '-' }}</ElTag>
+                <ElTag>{{ TASK_STATUS_LABEL[row.status] || row.status || '-' }}</ElTag>
               </template>
             </ElTableColumn>
             <ElTableColumn label="错误信息" prop="error" show-overflow-tooltip />
             <ElTableColumn label="操作" width="100">
               <template #default="{ row }">
-                <ElButton link size="small" type="primary" @click="retryTask(row.id)">重试</ElButton>
+                <ElButton link type="primary" @click="retryTask(row.id)">重试</ElButton>
               </template>
             </ElTableColumn>
           </ElTable>
@@ -330,7 +330,7 @@ onActivated(() => {
             <ElButton type="primary" @click="createResource">提交 API Key 资源</ElButton>
           </ElForm>
 
-          <ElTable :data="resourceList" border size="small">
+          <ElTable :data="resourceList" border>
             <ElTableColumn label="资源名称" prop="name" show-overflow-tooltip min-width="160" />
             <ElTableColumn label="协议 / 分组" width="150">
               <template #default="{ row }">{{ row.protocol || '-' }} / {{ row.channel_group || 'default' }}</template>

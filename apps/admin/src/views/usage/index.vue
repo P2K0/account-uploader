@@ -8,7 +8,6 @@ import {
   ElButton,
   ElCard,
   ElCol,
-  ElInput,
   ElOption,
   ElPagination,
   ElRow,
@@ -21,6 +20,13 @@ import {
 } from 'element-plus';
 
 import { formatProviderLabel, formatRequestStatus, uploaderApi } from '#/api/uploader';
+import DateRangeShortcutsPicker from '#/components/DateRangeShortcutsPicker.vue';
+import {
+  buildTimeRangeParams,
+  createPresetTimeRange,
+  type TimeRangeFilterValue,
+  type TimeRangePresetKey,
+} from '#/utils/date-range';
 
 defineOptions({ name: 'UploaderUsage' });
 
@@ -29,29 +35,42 @@ const route = useRoute();
 const loading = ref(false);
 const overviewData = ref<Record<string, any>>({});
 const requestItems = ref<Array<Record<string, any>>>([]);
+const vendorOptions = ref<Array<{ label: string; value: string }>>([]);
 const total = ref(0);
+
+const usageWindowPresets: TimeRangePresetKey[] = ['today', 'yesterday', '1h', '6h', '7d', '30d'];
 
 const query = reactive({
   limit: 20,
   page: 1,
-  provider: '',
+  // MVP 固定只查询 Antigravity 平台
+  provider: 'antigravity',
+  timeRange: createPresetTimeRange('today') as TimeRangeFilterValue,
   vendor_id: '',
-  window: 'today',
 });
 
-// 兼容多种后端字段命名，优先读取 metrics 与 costMetrics 真实结构
+const settlementsList = computed<Array<Record<string, any>>>(() => {
+  const raw = overviewData.value?.settlements;
+  if (Array.isArray(raw)) return raw;
+  if (raw && Array.isArray(raw.items)) return raw.items;
+  return [];
+});
+
+const isRealtimeWindow = computed(() => ['1h', '6h', '24h', 'today'].includes(query.timeRange.window));
+
+// 兼容多种后端字段命名，优先读取 metrics / analytics / costMetrics / billingSummary 真实结构
 const kpi = computed(() => {
   const d = overviewData.value || {};
-  const metrics = d.metrics || {};
+  const metrics = d.metrics || d.analytics || {};
   const costMetrics = d.costMetrics || d.cost_metrics || {};
   const primaryCost =
     Array.isArray(costMetrics.costs) && costMetrics.costs.length > 0 ? costMetrics.costs[0] || {} : {};
 
-  const acc = d.accounts || d.account_summary || {};
+  const acc = d.accountSummary || d.accounts || d.account_summary || {};
   const req = d.requests || d.request_summary || {};
   const tok = d.tokens || d.token_summary || {};
   const cache = d.cache || d.cache_summary || {};
-  const billing = d.billing || d.settlement || d.cost || {};
+  const billing = d.billingSummary || d.billing || d.settlement || d.cost || {};
 
   const readyAccounts = Number(acc.ready ?? metrics.ready_accounts ?? d.ready_accounts ?? 0);
   const totalAccounts = Number(acc.total ?? metrics.total_accounts ?? d.total_accounts ?? 0);
@@ -79,19 +98,47 @@ const kpi = computed(() => {
         : 0;
 
   const originalAmount = Number(
-    primaryCost.estimated ?? primaryCost.original ?? billing.original_amount ?? billing.original_cost ?? d.original_amount ?? 0,
+    primaryCost.estimated ??
+      primaryCost.estimated_amount ??
+      primaryCost.original ??
+      metrics.estimated_cost_usd ??
+      metrics.estimated_amount ??
+      billing.original_amount ??
+      billing.original_cost ??
+      billing.estimated_amount ??
+      d.original_amount ??
+      0,
   );
   const settlementAmount = Number(
     primaryCost.vendor ??
+      primaryCost.vendor_amount ??
       primaryCost.settlement ??
+      primaryCost.billed ??
+      metrics.charged_cost_usd ??
       billing.settlement_amount ??
       billing.settled_cost ??
+      billing.vendor_amount ??
       d.settlement_amount ??
       primaryCost.estimated ??
       0,
   );
-  const pendingSettlement = Number(billing.pending ?? billing.pending_amount ?? costMetrics.pending ?? d.pending_settlement ?? 0);
-  const settlingAmount = Number(billing.settling ?? billing.processing_amount ?? costMetrics.settling ?? d.settling_amount ?? 0);
+  const hasUnsettled = billing.unsettled_amount !== undefined && billing.unsettled_amount !== null;
+  const pendingSettlement = Number(
+    (hasUnsettled ? billing.unsettled_amount : undefined) ??
+      billing.pending ??
+      billing.pending_amount ??
+      costMetrics.pending ??
+      d.pending_settlement ??
+      0,
+  );
+  const settlingAmount = Number(
+    billing.settling ??
+      billing.processing_amount ??
+      (hasUnsettled ? billing.pending_amount : undefined) ??
+      costMetrics.settling ??
+      d.settling_amount ??
+      0,
+  );
   const paidAmount = Number(billing.paid ?? billing.paid_amount ?? costMetrics.paid ?? d.paid_amount ?? 0);
 
   return {
@@ -124,6 +171,42 @@ function formatMoney(value: unknown, precision = 4): string {
   return Number.isFinite(num) ? `$${num.toFixed(precision)}` : '$0.0000';
 }
 
+// 兼容标量金额与上游 { currency, amount } 金额对象
+function unwrapAmountValue(raw: unknown): unknown {
+  if (raw === undefined || raw === null || raw === '') return undefined;
+  if (typeof raw === 'object') {
+    const obj = raw as Record<string, unknown>;
+    return unwrapAmountValue(obj.amount ?? obj.value ?? obj.usd ?? obj.estimated_amount);
+  }
+  return raw;
+}
+
+// 从请求流水记录（含嵌套 billing/cost 对象）按候选字段顺序提取首个有效标量金额
+function pickRowAmount(row: Record<string, any>, keys: string[]): unknown {
+  const nestedBilling = row.billing && typeof row.billing === 'object' ? row.billing : null;
+  const nestedCost = row.cost && typeof row.cost === 'object' ? row.cost : null;
+  const sources = [row, nestedBilling, nestedCost];
+  for (const key of keys) {
+    for (const src of sources) {
+      if (!src) continue;
+      const val = unwrapAmountValue(src[key]);
+      if (val !== undefined) return val;
+    }
+  }
+  return undefined;
+}
+
+function getRowOriginalCost(row: Record<string, any>): unknown {
+  return pickRowAmount(row, [
+    'estimated_cost',
+    'estimated_amount',
+    'estimated_cost_usd',
+    'original_cost',
+    'original_amount',
+    'billed_amount',
+  ]);
+}
+
 function formatDuration(value: unknown): string {
   const num = Number(value);
   if (!Number.isFinite(num) || num < 0) return '-';
@@ -154,13 +237,41 @@ function syncRouteQuery() {
   }
 }
 
+// 加载可选下级供应商列表用于筛选下拉框
+async function loadVendorOptions() {
+  try {
+    const res = await uploaderApi.listVendors({
+      limit: 200,
+      page: 1,
+      provider: query.provider || undefined,
+    });
+    const list = Array.isArray(res?.items) ? res.items : [];
+    vendorOptions.value = list
+      .filter((item: Record<string, any>) => item?.id !== undefined && item?.id !== null && String(item.id).trim() !== '')
+      .map((item: Record<string, any>) => {
+        const name = String(item.name || '').trim();
+        const username = String(item.username || '').trim();
+        let label = name || username || String(item.id);
+        if (name && username && name !== username) {
+          label = `${name} (${username})`;
+        }
+        return {
+          label,
+          value: String(item.id),
+        };
+      });
+  } catch {
+    vendorOptions.value = [];
+  }
+}
+
 async function loadData() {
   loading.value = true;
   try {
     const baseParams = {
       provider: query.provider || undefined,
       vendor_id: query.vendor_id.trim() || undefined,
-      window: query.window,
+      ...buildTimeRangeParams(query.timeRange),
     };
     const [overviewRes, reqRes] = await Promise.all([
       uploaderApi.getUsageOverview(baseParams),
@@ -193,43 +304,52 @@ watch(
 
 onMounted(() => {
   syncRouteQuery();
+  void loadVendorOptions();
   void loadData();
 });
 
 onActivated(() => {
   syncRouteQuery();
+  void loadVendorOptions();
   void loadData();
 });
 </script>
 
 <template>
-  <Page description="查看各平台、供应商维度的账号供给用量、缓存命中、原价与结算明细" title="供给用量">
-    <!-- 顶部筛选栏 -->
+  <Page>
+    <div class="sp-workbench-page">
+      <div class="sp-page-header">
+        <div>
+          <h1 class="sp-page-title">供给用量</h1>
+          <p class="sp-page-subtitle">按时间窗口追踪供给账号就绪率、请求吞吐、Token 消耗与收益明细。</p>
+        </div>
+      </div>
+
+      <!-- 顶部筛选栏 -->
     <ElCard class="mb-4" shadow="never">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <ElSpace wrap>
-          <ElSelect v-model="query.window" style="width: 140px" @change="handleSearch">
-            <ElOption label="今天" value="today" />
-            <ElOption label="昨天" value="yesterday" />
-            <ElOption label="近 1 小时" value="1h" />
-            <ElOption label="近 6 小时" value="6h" />
-            <ElOption label="近 7 天" value="7d" />
-            <ElOption label="近 30 天" value="30d" />
-          </ElSelect>
-          <ElSelect v-model="query.provider" clearable placeholder="全部平台" style="width: 150px" @change="handleSearch">
-            <ElOption label="全部平台" value="" />
-            <ElOption label="Antigravity" value="antigravity" />
-            <ElOption label="Codex" value="codex" />
-            <ElOption label="Claude" value="claude" />
-          </ElSelect>
-          <ElInput
+          <DateRangeShortcutsPicker
+            v-model="query.timeRange"
+            :presets="usageWindowPresets"
+            @change="handleSearch"
+          />
+          <ElSelect
             v-model="query.vendor_id"
             clearable
-            placeholder="供应商 ID（可选）"
-            style="width: 220px"
-            @clear="handleSearch"
-            @keyup.enter="handleSearch"
-          />
+            filterable
+            no-data-text="暂无可选供应商"
+            placeholder="选择供应商（可选）"
+            style="width: 240px"
+            @change="handleSearch"
+          >
+            <ElOption
+              v-for="item in vendorOptions"
+              :key="item.value"
+              :label="item.label"
+              :value="item.value"
+            />
+          </ElSelect>
           <ElButton :loading="loading" type="primary" @click="handleSearch">查询</ElButton>
         </ElSpace>
       </div>
@@ -283,12 +403,47 @@ onActivated(() => {
 
     <!-- 结算状态汇总条 -->
     <ElCard class="mb-4" shadow="never">
-      <div class="flex flex-wrap items-center gap-4 text-sm">
-        <span class="font-medium">结算状态汇总：</span>
-        <ElTag type="warning">待结算：{{ formatMoney(kpi.pendingSettlement) }}</ElTag>
-        <ElTag type="primary">结算中：{{ formatMoney(kpi.settlingAmount) }}</ElTag>
-        <ElTag type="success">已打款：{{ formatMoney(kpi.paidAmount) }}</ElTag>
+      <div class="flex flex-wrap items-center justify-between gap-3 text-sm">
+        <div class="flex flex-wrap items-center gap-3">
+          <span class="font-medium">结算状态汇总：</span>
+          <ElTag type="warning">待结算：{{ formatMoney(kpi.pendingSettlement) }}</ElTag>
+          <ElTag type="primary">结算中：{{ formatMoney(kpi.settlingAmount) }}</ElTag>
+          <ElTag type="success">已打款：{{ formatMoney(kpi.paidAmount) }}</ElTag>
+        </div>
+        <span :class="isRealtimeWindow ? 'is-yellow' : 'is-green'" class="sp-status-pill">
+          {{ isRealtimeWindow ? '当前窗口含实时估算' : '历史窗口已定稿' }}
+        </span>
       </div>
+
+      <ElTable
+        v-if="settlementsList.length"
+        :data="settlementsList"
+        border
+        class="mt-3 w-full"
+      >
+        <ElTableColumn label="结算单号 / 周期" min-width="180" show-overflow-tooltip>
+          <template #default="{ row }">
+            {{ row.period || row.settlement_no || row.id || '-' }}
+          </template>
+        </ElTableColumn>
+        <ElTableColumn label="状态" width="110">
+          <template #default="{ row }">
+            <ElTag :type="row.status === 'paid' ? 'success' : row.status === 'void' ? 'info' : 'warning'">
+              {{ row.status === 'paid' ? '已打款' : row.status === 'void' ? '已作废' : row.status || '待结算' }}
+            </ElTag>
+          </template>
+        </ElTableColumn>
+        <ElTableColumn label="结算金额" width="140">
+          <template #default="{ row }">
+            <span class="tabular-nums">{{ formatMoney(row.amount ?? row.settlement_amount) }}</span>
+          </template>
+        </ElTableColumn>
+        <ElTableColumn label="创建时间" min-width="165" show-overflow-tooltip>
+          <template #default="{ row }">
+            {{ formatTime(row.created_at || row.settled_at) }}
+          </template>
+        </ElTableColumn>
+      </ElTable>
     </ElCard>
 
     <!-- 请求级流水表 -->
@@ -296,11 +451,11 @@ onActivated(() => {
       <template #header>
         <div class="flex items-center justify-between">
           <span class="font-medium">请求级用量流水</span>
-          <ElTag size="small" type="info">共 {{ total }} 条</ElTag>
+          <ElTag type="info">共 {{ total }} 条</ElTag>
         </div>
       </template>
 
-      <ElTable v-loading="loading" :data="requestItems" border class="w-full" empty-text="暂无请求用量流水" size="small">
+      <ElTable v-loading="loading" :data="requestItems" border class="w-full" empty-text="暂无请求用量流水">
         <ElTableColumn label="请求时间" min-width="165" show-overflow-tooltip>
           <template #default="{ row }">
             {{ formatTime(row.created_at || row.timestamp || row.time) }}
@@ -324,7 +479,7 @@ onActivated(() => {
         </ElTableColumn>
         <ElTableColumn label="状态" width="90">
           <template #default="{ row }">
-            <ElTag :type="getStatusTagType(row.status)" size="small">
+            <ElTag :type="getStatusTagType(row.status)">
               {{ formatRequestStatus(row.status) }}
             </ElTag>
           </template>
@@ -342,12 +497,7 @@ onActivated(() => {
         </ElTableColumn>
         <ElTableColumn label="原价" width="110">
           <template #default="{ row }">
-            {{ formatMoney(row.estimated_cost ?? row.original_cost ?? row.original_amount) }}
-          </template>
-        </ElTableColumn>
-        <ElTableColumn label="结算价" width="110">
-          <template #default="{ row }">
-            {{ formatMoney(row.vendor_cost ?? row.settlement_cost ?? row.settlement_amount ?? row.cost) }}
+            {{ formatMoney(getRowOriginalCost(row)) }}
           </template>
         </ElTableColumn>
       </ElTable>
@@ -368,5 +518,6 @@ onActivated(() => {
         />
       </div>
     </ElCard>
+    </div>
   </Page>
 </template>

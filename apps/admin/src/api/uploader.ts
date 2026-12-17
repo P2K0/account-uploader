@@ -149,7 +149,7 @@ export const uploaderApi = {
     requestClient.get<UpstreamStatus>('/status', { params: verify ? { verify: '1' } : undefined }),
   reconnect: () => requestClient.post<UpstreamStatus>('/reconnect'),
   getOptions: () => requestClient.get<Record<string, any>>('/options'),
-  getDashboard: (params?: { provider?: string; window?: string }) =>
+  getDashboard: (params?: { end_date?: string; provider?: string; start_date?: string; window?: string }) =>
     requestClient.get<Record<string, any>>('/dashboard', { params }),
 
   // 上号流程
@@ -249,21 +249,30 @@ export const uploaderApi = {
   },
 
   // 供给用量与代理管理
-  getUsageOverview: (params?: { provider?: string; vendor_id?: string; window?: string }) =>
-    requestClient.get<Record<string, any>>('/usage/overview', { params }),
+  getUsageOverview: (params?: {
+    end_date?: string;
+    provider?: string;
+    start_date?: string;
+    vendor_id?: string;
+    window?: string;
+  }) => requestClient.get<Record<string, any>>('/usage/overview', { params }),
   listUsageRequests: (params?: {
+    end_date?: string;
     limit?: number;
     page?: number;
     provider?: string;
+    start_date?: string;
     vendor_id?: string;
     window?: string;
   }) => requestClient.get<Record<string, any>>('/usage/requests', { params }),
   listProxies: (params?: {
     grade?: string;
     limit?: number;
+    order?: string;
     page?: number;
     protocol?: string;
     q?: string;
+    sort?: string;
     status?: string;
   }) => requestClient.get<Record<string, any>>('/proxies', { params }),
   inspectProxies: (payload: { default_protocol?: string; text: string }) =>

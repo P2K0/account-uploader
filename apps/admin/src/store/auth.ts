@@ -15,6 +15,12 @@ export const useAuthStore = defineStore('auth', () => {
   const userStore = useUserStore();
   const router = useRouter();
   const loginLoading = ref(false);
+  // 401 失效或主动退出后阻断当前会话的 dev 免登录，防止跳回登录页时被守卫死循环踢回首页
+  const devBypassBlocked = ref(false);
+
+  function blockDevBypass() {
+    devBypassBlocked.value = true;
+  }
 
   /**
    * 账号密码登录上游网关并写入角色与会话 Token
@@ -38,6 +44,7 @@ export const useAuthStore = defineStore('auth', () => {
       };
       accessStore.setAccessToken(res.accessToken);
       accessStore.setIsAccessChecked(false);
+      devBypassBlocked.value = false;
       userStore.setUserInfo(userInfo);
 
       const redirectQuery = router.currentRoute.value.query.redirect;
@@ -61,6 +68,7 @@ export const useAuthStore = defineStore('auth', () => {
     } catch {
       // 忽略网络错误，确保本地会话态清理完成
     }
+    devBypassBlocked.value = true;
     accessStore.setAccessToken(null);
     accessStore.setIsAccessChecked(false);
     userStore.setUserInfo(null);
@@ -95,6 +103,8 @@ export const useAuthStore = defineStore('auth', () => {
   return {
     $reset,
     authLogin,
+    blockDevBypass,
+    devBypassBlocked,
     fetchUserInfo,
     loginLoading,
     logout,

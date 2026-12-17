@@ -7,6 +7,7 @@ import { useAccessStore, useUserStore } from '@vben/stores';
 import { ElMessage } from 'element-plus';
 
 import { router } from '#/router';
+import { useAuthStore } from '#/store';
 
 export function formatSafeText(input: unknown, fallback = ''): string {
   if (input === undefined || input === null) return fallback;
@@ -56,13 +57,18 @@ function createRequestClient(baseURL: string, options?: RequestClientOptions) {
     },
   });
 
+  let last401ToastAt = 0;
+
   client.addResponseInterceptor(
     errorMessageResponseInterceptor((msg: string, error) => {
       const status = error?.response?.status;
       if (status === 401) {
         const accessStore = useAccessStore();
         const userStore = useUserStore();
+        const authStore = useAuthStore();
         const currentPath = router.currentRoute.value.path;
+        // 同步阻断 dev 免登录，防止跳往登录页时被路由守卫踢回首页造成死循环
+        authStore.blockDevBypass();
         if (accessStore.accessToken) {
           accessStore.setAccessToken(null);
           accessStore.setIsAccessChecked(false);
@@ -74,6 +80,11 @@ function createRequestClient(baseURL: string, options?: RequestClientOptions) {
             query: { redirect: encodeURIComponent(router.currentRoute.value.fullPath) },
           });
         }
+        const now = Date.now();
+        if (now - last401ToastAt < 2000) {
+          return;
+        }
+        last401ToastAt = now;
       }
       const responseData = error?.response?.data ?? {};
       const errorMessage = formatSafeText(responseData?.error ?? responseData?.message, '');

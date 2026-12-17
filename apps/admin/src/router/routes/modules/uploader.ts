@@ -21,7 +21,7 @@ const routes: RouteRecordRaw[] = [
       authority: ['admin', 'vendor'],
       icon: 'lucide:upload-cloud',
       order: 2,
-      title: 'Antigravity 上号',
+      title: '交付',
     },
     name: 'UploaderWorkbench',
     path: '/uploader',
@@ -70,6 +70,17 @@ const routes: RouteRecordRaw[] = [
     },
     name: 'UploaderVendors',
     path: '/vendors',
+  },
+  {
+    component: () => import('#/views/faq/index.vue'),
+    meta: {
+      authority: ['admin', 'vendor'],
+      icon: 'lucide:circle-help',
+      order: 8,
+      title: '常见问题 (FAQ)',
+    },
+    name: 'UploaderFaq',
+    path: '/faq',
   },
 ];
 

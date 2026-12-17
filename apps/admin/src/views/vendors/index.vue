@@ -28,6 +28,13 @@ import {
 } from 'element-plus';
 
 import { formatVendorLevel, uploaderApi } from '#/api/uploader';
+import DateRangeShortcutsPicker from '#/components/DateRangeShortcutsPicker.vue';
+import {
+  buildTimeRangeParams,
+  createPresetTimeRange,
+  type TimeRangeFilterValue,
+  type TimeRangePresetKey,
+} from '#/utils/date-range';
 
 defineOptions({ name: 'UploaderVendors' });
 
@@ -42,18 +49,48 @@ const selectedRows = ref<Array<Record<string, any>>>([]);
 const teamOptions = ref<Array<Record<string, any>>>([]);
 const total = ref(0);
 const totals = ref<null | Record<string, any>>(null);
+const selfDirect = ref<null | Record<string, any>>(null);
+
+function generateRandomPassword(length = 14): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%';
+  let out = '';
+  for (let i = 0; i < length; i++) {
+    out += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return out;
+}
+
+function fillRandomPassword() {
+  vendorForm.password = generateRandomPassword();
+}
+
+function copyVendorPassword() {
+  if (!vendorForm.password) return;
+  void navigator.clipboard.writeText(vendorForm.password);
+  ElMessage.success('密码已复制到剪贴板');
+}
 
 const batchRateDialogVisible = ref(false);
 const batchRateSaving = ref(false);
 const batchRateValue = ref('0.8');
+
+const vendorWindowPresets: TimeRangePresetKey[] = [
+  'today',
+  'yesterday',
+  '7d',
+  '30d',
+  'this_month',
+  'last_month',
+];
 
 const query = reactive({
   page: 1,
   limit: 20,
   q: '',
   team_id: '',
-  window: 'today',
-  provider: '',
+  timeRange: createPresetTimeRange('today') as TimeRangeFilterValue,
+  // 默认只查询 Antigravity 平台
+  provider: 'antigravity',
 });
 
 const dialogVisible = ref(false);
@@ -71,12 +108,45 @@ const vendorForm = reactive({
   enabled: true,
 });
 
+// 兼容顶层与 subtree/direct 嵌套结构的供应商用量字段提取
+function getVendorAccountsCount(row: Record<string, any>): null | number {
+  const raw =
+    row.accounts_count ??
+    row.usage?.accounts_count ??
+    (Number(row.usage?.total_accounts ?? 0) > 0
+      ? Number(row.usage?.total_accounts)
+      : (row.usage?.subtree?.active_accounts ?? row.usage?.active_accounts ?? row.usage?.direct_accounts));
+  if (raw === null || raw === undefined || raw === '') return null;
+  const num = Number(raw);
+  return Number.isFinite(num) ? num : null;
+}
+
+function getVendorRequests(row: Record<string, any>): number {
+  const raw = row.usage?.requests ?? row.usage?.subtree?.requests ?? row.usage?.direct?.requests ?? 0;
+  const num = Number(raw);
+  return Number.isFinite(num) ? num : 0;
+}
+
+function getVendorRevenue(row: Record<string, any>): null | number {
+  const raw =
+    row.usage?.estimated_amount ??
+    row.usage?.subtree?.estimated_amount ??
+    row.usage?.direct?.estimated_amount ??
+    row.usage?.revenue ??
+    row.usage?.cost;
+  if (raw === null || raw === undefined || raw === '') return null;
+  const num = Number(raw);
+  return Number.isFinite(num) ? num : null;
+}
+
+function formatRevenue(value: null | number): string {
+  if (value === null) return '--';
+  return `$${value.toLocaleString(undefined, { maximumFractionDigits: 2, minimumFractionDigits: 2 })}`;
+}
+
 const kpi = computed(() => {
   const t = totals.value || {};
-  const fallbackAccounts = items.value.reduce(
-    (sum, row) => sum + Number(row.accounts_count ?? row.usage?.accounts_count ?? 0),
-    0,
-  );
+  const fallbackAccounts = items.value.reduce((sum, row) => sum + (getVendorAccountsCount(row) ?? 0), 0);
   const rawAccounts = Number(t.active_accounts ?? t.accounts_total ?? 0);
   return {
     accounts: rawAccounts > 0 ? rawAccounts : fallbackAccounts,
@@ -94,11 +164,12 @@ async function loadVendors() {
       limit: query.limit,
       q: query.q.trim(),
       team_id: query.team_id,
-      window: query.window,
+      ...buildTimeRangeParams(query.timeRange),
       provider: query.provider,
     });
     items.value = res?.items || [];
     total.value = Number(res?.total ?? 0);
+    selfDirect.value = res?.self_direct ?? null;
     totals.value = res?.totals || null;
     teamOptions.value = Array.isArray(res?.team_options) ? res.team_options : [];
     canManage.value = res?.can_manage !== false;
@@ -237,7 +308,7 @@ async function handleExportCsv(type: 'account-daily' | 'summary') {
     await uploaderApi.downloadVendorCsv(type, {
       provider: query.provider || undefined,
       team_id: query.team_id || undefined,
-      window: query.window,
+      ...buildTimeRangeParams(query.timeRange),
     });
     ElMessage.success(type === 'account-daily' ? '已导出账号日明细 CSV' : '已导出汇总 CSV');
   } catch (err) {
@@ -258,8 +329,16 @@ onActivated(() => {
 </script>
 
 <template>
-  <Page description="管理下级供应商账号、授权分组、结算比例与周期用量统计" title="下级供应商">
-    <ElAlert
+  <Page>
+    <div class="sp-workbench-page">
+      <div class="sp-page-header">
+        <div>
+          <h1 class="sp-page-title">下级供应商</h1>
+          <p class="sp-page-subtitle">分级管理下级团队、配额分成与周期收益汇总。</p>
+        </div>
+      </div>
+
+      <ElAlert
       v-if="!canManage"
       :closable="false"
       class="mb-4"
@@ -291,6 +370,21 @@ onActivated(() => {
       </ElCol>
     </ElRow>
 
+    <ElCard v-if="selfDirect" class="mb-4" shadow="never">
+      <div class="flex flex-wrap items-center gap-4 text-xs">
+        <span class="font-semibold text-foreground">本人直供统计：</span>
+        <span class="sp-status-pill is-accent tabular-nums">
+          直供账号 {{ Number(selfDirect.active_accounts ?? selfDirect.accounts_total ?? 0).toLocaleString() }}
+        </span>
+        <span class="tabular-nums text-muted-foreground">
+          请求数 {{ Number(selfDirect.requests ?? 0).toLocaleString() }}
+        </span>
+        <span class="tabular-nums text-muted-foreground">
+          预估金额 {{ formatRevenue(Number(selfDirect.estimated_amount ?? selfDirect.revenue ?? 0)) }}
+        </span>
+      </div>
+    </ElCard>
+
     <ElCard shadow="never">
       <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
         <ElSpace wrap>
@@ -304,20 +398,11 @@ onActivated(() => {
               :value="t.id || t.team_id"
             />
           </ElSelect>
-          <ElSelect v-model="query.window" style="width: 130px" @change="loadVendors">
-            <ElOption label="今天" value="today" />
-            <ElOption label="昨天" value="yesterday" />
-            <ElOption label="最近 7 天" value="7d" />
-            <ElOption label="最近 30 天" value="30d" />
-            <ElOption label="本月" value="this_month" />
-            <ElOption label="上月" value="last_month" />
-          </ElSelect>
-          <ElSelect v-model="query.provider" clearable placeholder="全部平台" style="width: 140px" @change="loadVendors">
-            <ElOption label="全部平台" value="" />
-            <ElOption label="Antigravity" value="antigravity" />
-            <ElOption label="Codex" value="codex" />
-            <ElOption label="Claude" value="claude" />
-          </ElSelect>
+          <DateRangeShortcutsPicker
+            v-model="query.timeRange"
+            :presets="vendorWindowPresets"
+            @change="loadVendors"
+          />
           <ElButton :loading="loading" type="primary" @click="loadVendors">查询</ElButton>
         </ElSpace>
 
@@ -335,7 +420,7 @@ onActivated(() => {
         </ElSpace>
       </div>
 
-      <ElTable v-loading="loading" :data="items" border class="w-full" empty-text="暂无下级供应商数据" size="small" @selection-change="handleSelectionChange">
+      <ElTable v-loading="loading" :data="items" border class="w-full" empty-text="暂无下级供应商数据" @selection-change="handleSelectionChange">
         <ElTableColumn type="selection" width="46" />
         <ElTableColumn label="名称 / 登录名" min-width="180" show-overflow-tooltip>
           <template #default="{ row }">
@@ -345,41 +430,36 @@ onActivated(() => {
         </ElTableColumn>
         <ElTableColumn label="层级" width="120">
           <template #default="{ row }">
-            <ElTag size="small">{{ formatVendorLevel(row.level) }}</ElTag>
+            <ElTag>{{ formatVendorLevel(row.level) }}</ElTag>
           </template>
         </ElTableColumn>
         <ElTableColumn label="状态" width="90">
           <template #default="{ row }">
-            <ElTag :type="row.enabled !== false ? 'success' : 'info'" size="small">
+            <ElTag :type="row.enabled !== false ? 'success' : 'info'">
               {{ row.enabled !== false ? '启用' : '停用' }}
             </ElTag>
           </template>
         </ElTableColumn>
-        <ElTableColumn label="授权分组" min-width="160" show-overflow-tooltip>
-          <template #default="{ row }">
-            {{ Array.isArray(row.groups) ? row.groups.join(', ') || '-' : '-' }}
-          </template>
-        </ElTableColumn>
         <ElTableColumn label="名下账号" width="100">
           <template #default="{ row }">
-            {{ row.accounts_count ?? row.usage?.accounts_count ?? '-' }}
+            {{ getVendorAccountsCount(row) ?? '-' }}
           </template>
         </ElTableColumn>
-        <ElTableColumn label="周期用量 &amp; 预估" width="170">
+        <ElTableColumn label="周期用量 &amp; 预估" min-width="180">
           <template #default="{ row }">
-            <div>请求：{{ row.usage?.requests ?? 0 }}</div>
-            <div class="text-xs opacity-65">收益：{{ row.usage?.estimated_amount ?? row.usage?.revenue ?? row.usage?.cost ?? '--' }}</div>
+            <div>请求：{{ getVendorRequests(row).toLocaleString() }}</div>
+            <div class="text-xs opacity-65">收益：{{ formatRevenue(getVendorRevenue(row)) }}</div>
           </template>
         </ElTableColumn>
         <ElTableColumn fixed="right" label="操作" width="240">
           <template #default="{ row }">
-            <ElButton link size="small" type="primary" @click="viewVendorUsage(row)">查看用量</ElButton>
+            <ElButton link type="primary" @click="viewVendorUsage(row)">查看用量</ElButton>
             <template v-if="canManage">
-              <ElButton link size="small" type="primary" @click="openEdit(row)">编辑</ElButton>
-              <ElButton link size="small" type="primary" @click="toggleEnabled(row)">
+              <ElButton link type="primary" @click="openEdit(row)">编辑</ElButton>
+              <ElButton link type="primary" @click="toggleEnabled(row)">
                 {{ row.enabled !== false ? '停用' : '启用' }}
               </ElButton>
-              <ElButton link size="small" type="danger" @click="removeVendor(row)">删除</ElButton>
+              <ElButton link type="danger" @click="removeVendor(row)">删除</ElButton>
             </template>
           </template>
         </ElTableColumn>
@@ -411,12 +491,16 @@ onActivated(() => {
           <ElInput v-model="vendorForm.name" placeholder="供应商名称" />
         </ElFormItem>
         <ElFormItem :label="isEdit ? '重置密码' : '登录密码'">
-          <ElInput
-            v-model="vendorForm.password"
-            :placeholder="isEdit ? '留空保持不变' : '6-72 位密码'"
-            show-password
-            type="password"
-          />
+          <div class="flex w-full items-center gap-2">
+            <ElInput
+              v-model="vendorForm.password"
+              :placeholder="isEdit ? '留空保持不变' : '6-72 位密码'"
+              show-password
+              type="password"
+            />
+            <ElButton @click="fillRandomPassword">随机生成</ElButton>
+            <ElButton v-if="vendorForm.password" @click="copyVendorPassword">复制</ElButton>
+          </div>
         </ElFormItem>
         <ElFormItem label="层级">
           <ElSelect v-model="vendorForm.level" style="width: 100%">
@@ -424,9 +508,6 @@ onActivated(() => {
             <ElOption label="管理供应商" value="manager" />
             <ElOption label="总代理" value="agent" />
           </ElSelect>
-        </ElFormItem>
-        <ElFormItem label="授权分组">
-          <ElInput v-model="vendorForm.groups" placeholder="多个分组用逗号分隔" />
         </ElFormItem>
         <ElFormItem label="结算比例">
           <ElInput v-model="vendorForm.settlement_rate" placeholder="例如 0.8" />
@@ -455,5 +536,6 @@ onActivated(() => {
         <ElButton :loading="batchRateSaving" type="primary" @click="submitBatchRate">确认设置</ElButton>
       </template>
     </ElDialog>
+    </div>
   </Page>
 </template>

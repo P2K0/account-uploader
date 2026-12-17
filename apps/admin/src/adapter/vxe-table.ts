@@ -40,7 +40,6 @@ setupVbenVxeTable({
         },
         round: true,
         showOverflow: true,
-        size: 'small',
       } as VxeTableGridOptions,
     });
 
@@ -60,7 +59,7 @@ setupVbenVxeTable({
         const { props } = renderOpts;
         return h(
           ElButton,
-          { size: 'small', link: true },
+          { link: true },
           { default: () => props?.text },
         );
       },

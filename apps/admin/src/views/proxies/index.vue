@@ -28,7 +28,6 @@ import {
 import {
   formatProxySource,
   formatProxyStatus,
-  PROXY_STATUS_TAG,
   uploaderApi,
 } from '#/api/uploader';
 
@@ -36,7 +35,9 @@ defineOptions({ name: 'UploaderProxies' });
 
 const loading = ref(false);
 const batchDeleting = ref(false);
+const batchChecking = ref(false);
 const checkingId = ref('');
+const proxyFileInput = ref<HTMLInputElement | null>(null);
 const items = ref<Array<Record<string, any>>>([]);
 const total = ref(0);
 const selectedRows = ref<Array<Record<string, any>>>([]);
@@ -44,9 +45,11 @@ const summaryData = ref<Record<string, any>>({});
 
 const query = reactive({
   limit: 20,
+  order: 'desc',
   page: 1,
   protocol: '',
   q: '',
+  sort: 'created_at',
   status: '',
 });
 
@@ -90,9 +93,34 @@ const summary = computed(() => {
   };
 });
 
-function getStatusTagType(status?: string): 'danger' | 'info' | 'success' | 'warning' {
+function getStatusPillClass(status?: string): string {
   const key = String(status || '').toLowerCase();
-  return PROXY_STATUS_TAG[key] || 'info';
+  if (['active', 'healthy', 'normal', 'ready'].includes(key)) return 'is-green';
+  if (['error', 'offline', 'unhealthy'].includes(key)) return 'is-red';
+  return 'is-muted';
+}
+
+function toggleSortOrder() {
+  query.order = query.order === 'desc' ? 'asc' : 'desc';
+  handleSearch();
+}
+
+function triggerProxyFileSelect() {
+  proxyFileInput.value?.click();
+}
+
+async function handleProxyFileChange(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const files = input.files;
+  if (!files?.length) return;
+  const texts: string[] = [];
+  for (const file of Array.from(files)) {
+    texts.push((await file.text()).trim());
+  }
+  const merged = texts.filter(Boolean).join('\n');
+  importForm.text = importForm.text.trim() ? `${importForm.text.trim()}\n${merged}` : merged;
+  input.value = '';
+  ElMessage.success(`已读取 ${files.length} 个代理文件`);
 }
 
 // 前端兜底脱敏代理地址中的用户名/密码凭据
@@ -120,9 +148,11 @@ async function loadProxies() {
   try {
     const res = await uploaderApi.listProxies({
       limit: query.limit,
+      order: query.order,
       page: query.page,
       protocol: query.protocol || undefined,
       q: query.q.trim() || undefined,
+      sort: query.sort || undefined,
       status: query.status || undefined,
     });
     if (Array.isArray(res)) {
@@ -160,6 +190,46 @@ async function handleCheckProxy(row: Record<string, any>) {
     await loadProxies();
   } finally {
     checkingId.value = '';
+  }
+}
+
+async function handleBatchCheck() {
+  if (!selectedRows.value.length) {
+    ElMessage.warning('请先勾选需要检测的代理节点');
+    return;
+  }
+  batchChecking.value = true;
+  let succeeded = 0;
+  let failed = 0;
+  let cursor = 0;
+  const targets = [...selectedRows.value];
+  const concurrency = Math.min(5, targets.length);
+
+  try {
+    const worker = async () => {
+      while (cursor < targets.length) {
+        const row = targets[cursor++];
+        if (!row?.id) continue;
+        try {
+          await uploaderApi.checkProxy(String(row.id), {
+            quality: true,
+            revision: row.revision ?? 0,
+          });
+          succeeded += 1;
+        } catch {
+          failed += 1;
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: concurrency }, () => worker()));
+    if (failed > 0) {
+      ElMessage.warning(`批量质检完成：成功 ${succeeded} 个，失败 ${failed} 个`);
+    } else {
+      ElMessage.success(`已完成 ${succeeded} 个代理节点的质量检测`);
+    }
+    await loadProxies();
+  } finally {
+    batchChecking.value = false;
   }
 }
 
@@ -263,8 +333,16 @@ onActivated(() => {
 </script>
 
 <template>
-  <Page description="查看可用代理节点健康状态、延迟监控、来源归属与账号绑定情况" title="代理管理">
-    <!-- 顶部统计卡 -->
+  <Page>
+    <div class="sp-workbench-page">
+      <div class="sp-page-header">
+        <div>
+          <h1 class="sp-page-title">代理管理</h1>
+          <p class="sp-page-subtitle">管理上游代理节点健康度、延迟状态与账号绑定分布。</p>
+        </div>
+      </div>
+
+      <!-- 顶部统计卡 -->
     <ElRow :gutter="16" class="items-stretch">
       <ElCol :lg="8" :sm="12" :xs="24" class="mb-4 flex">
         <ElCard class="h-full w-full" shadow="never">
@@ -305,16 +383,34 @@ onActivated(() => {
             <ElOption label="HTTPS" value="https" />
             <ElOption label="SOCKS5H" value="socks5h" />
           </ElSelect>
-          <ElSelect v-model="query.status" clearable placeholder="全部状态" style="width: 130px" @change="handleSearch">
+          <ElSelect v-model="query.status" clearable placeholder="全部状态" style="width: 120px" @change="handleSearch">
             <ElOption label="全部状态" value="" />
             <ElOption label="正常" value="ready" />
             <ElOption label="异常" value="error" />
             <ElOption label="停用" value="disabled" />
           </ElSelect>
+          <ElSelect v-model="query.sort" placeholder="排序字段" style="width: 130px" @change="handleSearch">
+            <ElOption label="创建时间" value="created_at" />
+            <ElOption label="代理名称" value="name" />
+            <ElOption label="协议" value="protocol" />
+            <ElOption label="绑定账号" value="accounts_count" />
+            <ElOption label="状态" value="status" />
+          </ElSelect>
+          <ElButton @click="toggleSortOrder">
+            {{ query.order === 'desc' ? '降序 ↓' : '升序 ↑' }}
+          </ElButton>
           <ElButton :loading="loading" type="primary" @click="handleSearch">查询</ElButton>
         </ElSpace>
         <ElSpace wrap>
-          <ElTag size="small" type="info">共 {{ total }} 个节点</ElTag>
+          <ElTag type="info">共 {{ total }} 个节点</ElTag>
+          <ElButton
+            :disabled="!selectedRows.length"
+            :loading="batchChecking"
+            type="primary"
+            @click="handleBatchCheck"
+          >
+            批量质检{{ selectedRows.length ? ` (${selectedRows.length})` : '' }}
+          </ElButton>
           <ElButton
             :disabled="!selectedRows.length"
             :loading="batchDeleting"
@@ -334,7 +430,6 @@ onActivated(() => {
         class="w-full"
         empty-text="暂无可用代理节点"
         row-key="id"
-        size="small"
         @selection-change="handleSelectionChange"
       >
         <ElTableColumn type="selection" width="46" />
@@ -345,14 +440,19 @@ onActivated(() => {
         </ElTableColumn>
         <ElTableColumn label="协议" width="95">
           <template #default="{ row }">
-            <ElTag size="small" type="info">{{ String(row.protocol || 'socks5').toUpperCase() }}</ElTag>
+            <ElTag type="info">{{ String(row.protocol || 'socks5').toUpperCase() }}</ElTag>
           </template>
         </ElTableColumn>
-        <ElTableColumn label="状态" width="95">
+        <ElTableColumn label="状态" width="110">
           <template #default="{ row }">
-            <ElTag :type="getStatusTagType(row.status)" size="small">
-              {{ formatProxyStatus(row.status) }}
-            </ElTag>
+            <div class="flex flex-col items-start gap-1">
+              <span :class="getStatusPillClass(row.status)" class="sp-status-pill">
+                {{ formatProxyStatus(row.status) }}
+              </span>
+              <ElTag v-if="row.quality_grade || row.grade" type="info">
+                {{ row.quality_grade || row.grade }}
+              </ElTag>
+            </div>
           </template>
         </ElTableColumn>
         <ElTableColumn label="绑定账号数" width="110">
@@ -367,7 +467,7 @@ onActivated(() => {
         </ElTableColumn>
         <ElTableColumn label="来源" width="115">
           <template #default="{ row }">
-            <ElTag size="small" type="info">
+            <ElTag type="info">
               {{ formatProxySource(row.source || row.origin) }}
             </ElTag>
           </template>
@@ -387,7 +487,6 @@ onActivated(() => {
             <ElButton
               :loading="checkingId === String(row.id)"
               link
-              size="small"
               type="primary"
               @click="handleCheckProxy(row)"
             >
@@ -417,13 +516,24 @@ onActivated(() => {
     <ElDialog v-model="importDialogVisible" destroy-on-close title="批量导入代理" width="760px">
       <ElForm label-width="95px">
         <ElFormItem label="默认协议">
-          <ElSelect v-model="importForm.default_protocol" style="width: 180px">
-            <ElOption label="SOCKS5" value="socks5" />
-            <ElOption label="HTTP" value="http" />
-            <ElOption label="HTTPS" value="https" />
-            <ElOption label="SOCKS5H" value="socks5h" />
-          </ElSelect>
-          <ElCheckbox v-model="importForm.force" class="ml-4">强制导入未通过预检节点</ElCheckbox>
+          <div class="flex flex-wrap items-center gap-3">
+            <ElSelect v-model="importForm.default_protocol" style="width: 180px">
+              <ElOption label="SOCKS5" value="socks5" />
+              <ElOption label="HTTP" value="http" />
+              <ElOption label="HTTPS" value="https" />
+              <ElOption label="SOCKS5H" value="socks5h" />
+            </ElSelect>
+            <ElCheckbox v-model="importForm.force">强制导入未通过预检节点</ElCheckbox>
+            <input
+              ref="proxyFileInput"
+              accept=".txt,.json,.jsonl"
+              class="hidden"
+              multiple
+              type="file"
+              @change="handleProxyFileChange"
+            />
+            <ElButton @click="triggerProxyFileSelect">导入 .txt / .json 文件</ElButton>
+          </div>
         </ElFormItem>
         <ElFormItem label="代理列表">
           <ElInput
@@ -437,7 +547,7 @@ onActivated(() => {
 
       <div v-if="inspectResults.length" class="mt-3">
         <div class="mb-2 text-xs font-medium opacity-75">预检评分结果（共 {{ inspectResults.length }} 条）</div>
-        <ElTable :data="inspectResults" border class="w-full" max-height="240" size="small">
+        <ElTable :data="inspectResults" border class="w-full" max-height="240">
           <ElTableColumn label="脱敏地址" min-width="200" show-overflow-tooltip>
             <template #default="{ row }">
               {{ maskProxyAddress(row.masked_address || row.address || row.url || row.raw || row.input) }}
@@ -460,7 +570,7 @@ onActivated(() => {
           </ElTableColumn>
           <ElTableColumn label="可用性" width="95">
             <template #default="{ row }">
-              <ElTag :type="isInspectRowAvailable(row) ? 'success' : 'danger'" size="small">
+              <ElTag :type="isInspectRowAvailable(row) ? 'success' : 'danger'">
                 {{ isInspectRowAvailable(row) ? '可用' : '不可用' }}
               </ElTag>
             </template>
@@ -474,5 +584,6 @@ onActivated(() => {
         <ElButton :loading="importLoading" type="primary" @click="handleImportProxies">确认导入</ElButton>
       </template>
     </ElDialog>
+    </div>
   </Page>
 </template>

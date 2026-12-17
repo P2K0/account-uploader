@@ -43,7 +43,9 @@ function setupAccessGuard(router: Router) {
     const hasValidToken =
       Boolean(accessStore.accessToken) && accessStore.accessToken !== 'gateway-session';
     const isDevBypass =
-      import.meta.env.DEV && import.meta.env.VITE_DEV_BYPASS_AUTH === 'true';
+      import.meta.env.DEV &&
+      import.meta.env.VITE_DEV_BYPASS_AUTH !== 'false' &&
+      !authStore.devBypassBlocked;
 
     if (coreRouteNames.includes(to.name)) {
       if (to.path === '/auth/login' && (hasValidToken || isDevBypass)) {
@@ -78,6 +80,9 @@ function setupAccessGuard(router: Router) {
       try {
         userInfo = await authStore.fetchUserInfo();
       } catch {
+        if (isDevBypass) {
+          authStore.blockDevBypass();
+        }
         accessStore.setAccessToken(null);
         accessStore.setIsAccessChecked(false);
         userStore.setUserInfo(null);
@@ -101,13 +106,17 @@ function setupAccessGuard(router: Router) {
     accessStore.setAccessRoutes(accessibleRoutes);
     accessStore.setIsAccessChecked(true);
 
-    const redirectPath = (from.query.redirect ??
+    const rawRedirect = (from.query.redirect ??
       (to.path === preferences.app.defaultHomePath
         ? preferences.app.defaultHomePath
         : to.fullPath)) as string;
+    const decodedRedirect = decodeURIComponent(rawRedirect);
+    const safeRedirect = decodedRedirect.startsWith('/auth/')
+      ? preferences.app.defaultHomePath
+      : decodedRedirect;
 
     return {
-      ...router.resolve(decodeURIComponent(redirectPath)),
+      ...router.resolve(safeRedirect),
       replace: true,
     };
   });

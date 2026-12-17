@@ -70,7 +70,8 @@ const dashboardData = ref<Record<string, any>>({});
 const accounts = ref<Array<Record<string, any>>>([]);
 const accountsTotal = ref(0);
 const accountsQuery = reactive({
-  client_type: '',
+  // 默认只查询 Antigravity 类型账号
+  client_type: 'antigravity',
   limit: 20,
   offset: 0,
   page: 1,
@@ -339,11 +340,11 @@ onActivated(() => {
 </script>
 
 <template>
-  <Page description="Supply Hub 账号供应 (Nevermore)：容量监控、批量导入、自助登录与 RT 提取" title="账号供应">
+  <Page>
     <ElCard shadow="never">
       <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <ElButton size="small" @click="loadOptionsAndDash(true)">刷新批次与模板</ElButton>
-        <ElButton :loading="loading" size="small" type="primary" @click="loadOptionsAndDash(false)">刷新全部数据</ElButton>
+        <ElButton @click="loadOptionsAndDash(true)">刷新批次与模板</ElButton>
+        <ElButton :loading="loading" type="primary" @click="loadOptionsAndDash(false)">刷新全部数据</ElButton>
       </div>
 
       <ElTabs v-model="activeTab">
@@ -368,11 +369,6 @@ onActivated(() => {
 
           <ElSpace class="mb-3" wrap>
             <ElInput v-model="accountsQuery.q" clearable placeholder="搜索邮箱 / 账号 ID" style="width: 210px" />
-            <ElSelect v-model="accountsQuery.client_type" clearable placeholder="全部类型" style="width: 170px">
-              <ElOption label="全部类型" value="" />
-              <ElOption label="Antigravity" value="antigravity" />
-              <ElOption label="Claude Code (20x)" value="ccmax_20x" />
-            </ElSelect>
             <ElInput v-model="accountsQuery.status" clearable placeholder="状态过滤" style="width: 130px" />
             <ElButton
               type="primary"
@@ -385,14 +381,14 @@ onActivated(() => {
             </ElButton>
           </ElSpace>
 
-          <ElTable :data="accounts" border size="small">
+          <ElTable :data="accounts" border>
             <ElTableColumn label="账号标识" prop="account_identifier" show-overflow-tooltip min-width="190" />
             <ElTableColumn label="类型" width="150">
               <template #default="{ row }">{{ formatClientType(row.client_type) }}</template>
             </ElTableColumn>
             <ElTableColumn label="状态" width="110">
               <template #default="{ row }">
-                <ElTag :type="JOB_STATUS_TAG[row.status] || 'info'" size="small">
+                <ElTag :type="JOB_STATUS_TAG[row.status] || 'info'">
                   {{ formatJobStatus(row.status) }}
                 </ElTag>
               </template>
@@ -493,12 +489,12 @@ onActivated(() => {
             type="info"
           />
 
-          <ElTable :data="batchJobs" border size="small">
+          <ElTable :data="batchJobs" border>
             <ElTableColumn label="任务 ID" prop="id" show-overflow-tooltip width="180" />
             <ElTableColumn label="来源名称" prop="source_name" show-overflow-tooltip />
             <ElTableColumn label="状态" width="110">
               <template #default="{ row }">
-                <ElTag :type="JOB_STATUS_TAG[row.status] || 'info'" size="small">
+                <ElTag :type="JOB_STATUS_TAG[row.status] || 'info'">
                   {{ formatJobStatus(row.status) }}
                 </ElTag>
               </template>
@@ -508,18 +504,18 @@ onActivated(() => {
             </ElTableColumn>
             <ElTableColumn label="操作" width="160">
               <template #default="{ row }">
-                <ElButton link size="small" type="primary" @click="viewJobRows(row.id)">查看明细</ElButton>
-                <ElButton link size="small" type="danger" @click="stopJob(row.id)">停止</ElButton>
+                <ElButton link type="primary" @click="viewJobRows(row.id)">查看明细</ElButton>
+                <ElButton link type="danger" @click="stopJob(row.id)">停止</ElButton>
               </template>
             </ElTableColumn>
           </ElTable>
 
-          <ElTable v-if="selectedJobRows.length" :data="selectedJobRows" border class="mt-4" size="small">
+          <ElTable v-if="selectedJobRows.length" :data="selectedJobRows" border class="mt-4">
             <ElTableColumn label="行号" prop="row_index" width="70" />
             <ElTableColumn label="账号" prop="account_identifier" show-overflow-tooltip />
             <ElTableColumn label="状态" width="100">
               <template #default="{ row }">
-                <ElTag :type="JOB_STATUS_TAG[row.status] || 'info'" size="small">
+                <ElTag :type="JOB_STATUS_TAG[row.status] || 'info'">
                   {{ formatJobStatus(row.status) }}
                 </ElTag>
               </template>
@@ -577,7 +573,7 @@ onActivated(() => {
                 </ElForm>
 
                 <ElCard v-if="selfLoginSession" class="mt-4" shadow="never">
-                  <ElDescriptions :column="1" border class="mb-3" size="small">
+                  <ElDescriptions :column="1" border class="mb-3">
                     <ElDescriptionsItem label="交付单 ID">
                       {{ selfLoginSession.delivery_id || selfLoginSession.id || '-' }}
                     </ElDescriptionsItem>
@@ -586,14 +582,14 @@ onActivated(() => {
                         <ElLink :href="selfLoginSession.auth_url" target="_blank" type="primary">
                           {{ selfLoginSession.auth_url }}
                         </ElLink>
-                        <ElButton size="small" @click="copyText(selfLoginSession.auth_url)">复制</ElButton>
+                        <ElButton @click="copyText(selfLoginSession.auth_url)">复制</ElButton>
                       </ElSpace>
                     </ElDescriptionsItem>
                   </ElDescriptions>
                   <ElInput v-model="selfLoginCallback" class="mb-2" placeholder="粘贴回调链接" />
                   <ElSpace>
-                    <ElButton size="small" type="primary" @click="handleSelfLoginCallback">提交回调</ElButton>
-                    <ElButton size="small" @click="handleSelfLoginCheckStatus">刷新状态</ElButton>
+                    <ElButton type="primary" @click="handleSelfLoginCallback">提交回调</ElButton>
+                    <ElButton @click="handleSelfLoginCheckStatus">刷新状态</ElButton>
                   </ElSpace>
                 </ElCard>
               </ElCard>
@@ -616,11 +612,11 @@ onActivated(() => {
                   type="success"
                 />
 
-                <ElTable :data="rtRecords" border size="small">
+                <ElTable :data="rtRecords" border>
                   <ElTableColumn label="邮箱" prop="email" show-overflow-tooltip />
                   <ElTableColumn label="操作" width="90">
                     <template #default="{ row }">
-                      <ElButton link size="small" type="primary" @click="copyText(row.refresh_token)">复制 RT</ElButton>
+                      <ElButton link type="primary" @click="copyText(row.refresh_token)">复制 RT</ElButton>
                     </template>
                   </ElTableColumn>
                 </ElTable>
@@ -690,12 +686,12 @@ onActivated(() => {
             <ElButton type="primary" @click="handleCreateDelivery">提交交付单</ElButton>
           </ElForm>
 
-          <ElTable :data="deliveries" border size="small">
+          <ElTable :data="deliveries" border>
             <ElTableColumn label="交付单 ID" prop="id" show-overflow-tooltip width="180" />
             <ElTableColumn label="账号标识" prop="account_identifier" show-overflow-tooltip />
             <ElTableColumn label="状态" width="120">
               <template #default="{ row }">
-                <ElTag :type="JOB_STATUS_TAG[row.state] || 'info'" size="small">
+                <ElTag :type="JOB_STATUS_TAG[row.state] || 'info'">
                   {{ formatJobStatus(row.state) }}
                 </ElTag>
               </template>
