@@ -1,58 +1,69 @@
-<script lang="ts" setup>
+<script setup lang="ts">
 import { RouterView } from 'vue-router';
+
+import { MoonStar, Sun } from '@vben/icons';
+import { updatePreferences, usePreferences } from '@vben/preferences';
+
+import { ElButton } from 'element-plus';
+
+const { isDark } = usePreferences();
+const year = new Date().getFullYear();
 </script>
 
 <template>
-  <div class="orbital-auth-root relative flex min-h-screen w-full items-center justify-center overflow-hidden px-4 py-8">
-    <!-- 背景星轨与深空光晕装饰 -->
-    <div class="orbital-glow orbital-glow-1" aria-hidden="true"></div>
-    <div class="orbital-glow orbital-glow-2" aria-hidden="true"></div>
-    <div class="orbital-grid" aria-hidden="true"></div>
-
-    <main class="relative z-10 w-full max-w-[420px]">
-      <RouterView />
-    </main>
-  </div>
+  <main class="auth-page">
+    <svg class="grid-lines" aria-hidden="true" width="100%" height="100%">
+      <pattern id="ticks" width="48" height="48" patternUnits="userSpaceOnUse" x="24" y="24">
+        <path d="M24 0V48M0 24H48" stroke="currentColor" opacity=".17" />
+        <path d="M24 21V27M21 24H27" stroke="currentColor" opacity=".5" />
+      </pattern>
+      <rect width="100%" height="100%" fill="url(#ticks)" />
+    </svg>
+    <ElButton
+      class="theme"
+      :aria-label="isDark ? '切换为浅色' : '切换为深色'"
+      @click="updatePreferences({ theme: { mode: isDark ? 'light' : 'dark' } })"
+    >
+      <component :is="isDark ? Sun : MoonStar" :size="16" />
+    </ElButton>
+    <div class="auth-content"><RouterView /></div>
+    <footer>© {{ year }} 星枢</footer>
+  </main>
 </template>
 
 <style scoped>
-.orbital-auth-root {
-  background-color: var(--sp-bg);
-  color: var(--sp-t1);
+.auth-page {
+  position: relative;
+  display: grid;
+  min-height: 100dvh;
+  padding: 64px 16px;
+  place-items: center;
+  grid-template-columns: minmax(0, 1fr);
+  color: var(--sp-fg);
+  background: var(--sp-bg);
+  font: 13px/1.5 var(--sp-font);
 }
-
-.orbital-grid {
+.grid-lines {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  background-image:
-    linear-gradient(to right, var(--sp-border-subtle) 1px, transparent 1px),
-    linear-gradient(to bottom, var(--sp-border-subtle) 1px, transparent 1px);
-  background-size: 48px 48px;
-  mask-image: radial-gradient(ellipse at center, black 30%, transparent 78%);
+  color: var(--sp-line-strong);
 }
-
-.orbital-glow {
+.theme {
   position: absolute;
-  border-radius: 9999px;
-  filter: blur(96px);
-  pointer-events: none;
+  top: 20px;
+  right: 24px;
+  width: 32px;
+  padding: 0;
 }
-
-.orbital-glow-1 {
-  top: -120px;
-  left: 50%;
-  width: 520px;
-  height: 340px;
-  background: color-mix(in srgb, var(--sp-accent) 12%, transparent);
-  transform: translateX(-50%);
+.auth-content {
+  position: relative;
+  width: min(408px, 100%);
 }
-
-.orbital-glow-2 {
-  right: -80px;
-  bottom: -100px;
-  width: 360px;
-  height: 360px;
-  background: color-mix(in srgb, var(--sp-indigo) 10%, transparent);
+footer {
+  position: absolute;
+  bottom: 20px;
+  font-size: 12px;
+  color: var(--sp-muted);
 }
 </style>

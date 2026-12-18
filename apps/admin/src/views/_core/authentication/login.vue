@@ -1,147 +1,214 @@
-<script lang="ts" setup>
-import type { FormInstance, FormRules } from 'element-plus';
+<script setup lang="ts">
+import { nextTick, onUnmounted, ref } from 'vue';
 
-import { reactive, ref } from 'vue';
+import { LockKeyhole } from '@vben/icons';
 
-import { ElButton, ElForm, ElFormItem, ElInput, ElMessage } from 'element-plus';
+import { ElButton, ElForm, ElFormItem, ElInput } from 'element-plus';
 
+import { formatSafeText } from '#/api/request';
+import SpNotice from '#/components/starpivot/SpNotice.vue';
+import SpPanel from '#/components/starpivot/SpPanel.vue';
 import { APP_LOGO } from '#/preferences';
 import { useAuthStore } from '#/store';
 
 defineOptions({ name: 'Login' });
 
-const authStore = useAuthStore();
-const formRef = ref<FormInstance>();
+const auth = useAuthStore();
+const username = ref('');
+const password = ref('');
+const accountInput = ref<InstanceType<typeof ElInput>>();
+const passwordInput = ref<InstanceType<typeof ElInput>>();
+const error = ref('');
+const field = ref<'both' | 'password' | 'username'>();
+const gateway = ref(false);
+const remaining = ref(0);
+let timer: ReturnType<typeof setInterval> | undefined;
+let disposed = false;
 
-const form = reactive({
-  password: '',
-  username: '',
+onUnmounted(() => {
+  disposed = true;
+  clearInterval(timer);
 });
 
-const rules: FormRules = {
-  username: [{ message: '请输入管理员或供应商账号', required: true, trigger: 'blur' }],
-  password: [{ message: '请输入登录密码', required: true, trigger: 'blur' }],
-};
+function clearError() {
+  error.value = '';
+  field.value = undefined;
+  gateway.value = false;
+}
+
+// 只接受 429 响应提供的秒数或 HTTP 日期，后台标签页恢复后按截止时间校正。
+function waitForRetry(value: unknown) {
+  const raw = String(value ?? '').trim();
+  const until = /^\d+$/.test(raw)
+    ? Date.now() + Number(raw) * 1000
+    : raw.endsWith(' GMT') ? Date.parse(raw) : Number.NaN;
+  if (!Number.isFinite(until) || until <= Date.now()) return false;
+  function tick() {
+    remaining.value = Math.max(0, Math.ceil((until - Date.now()) / 1000));
+    if (!remaining.value) clearInterval(timer);
+  }
+  timer = setInterval(tick, 1000);
+  tick();
+  return true;
+}
 
 async function handleSubmit() {
-  if (!formRef.value) return;
-  const valid = await formRef.value.validate().catch(() => false);
-  if (!valid) return;
+  if (auth.loginLoading || remaining.value) return;
+  clearError();
+  if (!username.value.trim()) {
+    field.value = 'username';
+    error.value = '请输入管理员或供应商账号';
+    accountInput.value?.focus();
+    return;
+  }
+  if (!password.value) {
+    field.value = 'password';
+    error.value = '请输入密码';
+    passwordInput.value?.focus();
+    return;
+  }
   try {
-    await authStore.authLogin({
-      password: form.password,
-      username: form.username.trim(),
-    });
-  } catch (error) {
-    const msg = error instanceof Error ? error.message : '登录失败，请检查账号或密码';
-    ElMessage.error(msg);
+    await auth.authLogin({ username: username.value.trim(), password: password.value });
+  } catch (cause) {
+    if (disposed) return;
+    const response = (cause as { response?: { status: number; headers?: Record<string, string> } })?.response;
+    const status = response?.status;
+    password.value = '';
+    if (status === 429) {
+      if (!waitForRetry(response?.headers?.['retry-after'])) {
+        error.value = '登录请求过于频繁，请稍后重试。';
+      }
+    } else if (status === 401 || status === 403) {
+      field.value = 'both';
+      error.value = '账号或密码错误，请重新输入。';
+    } else if (
+      status === 408 ||
+      (status && status >= 500) ||
+      (!status && cause instanceof Error && 'request' in cause)
+    ) {
+      gateway.value = true;
+    } else {
+      error.value = '登录失败，请检查输入或稍后重试。';
+    }
+    await nextTick();
+    passwordInput.value?.focus();
   }
 }
 </script>
 
 <template>
-  <section class="orbital-card rounded-2xl p-8 backdrop-blur-xl">
-    <!-- 品牌标识区 -->
-    <div class="mb-6 flex flex-col items-center text-center">
-      <div class="orbital-logo-box mb-3 flex h-12 w-12 items-center justify-center rounded-xl">
-        <img :src="APP_LOGO" alt="星枢" class="h-7 w-7 object-contain" />
-      </div>
-      <h1 class="text-2xl font-semibold tracking-wide text-foreground">星枢</h1>
-      <p class="mt-1 text-xs text-muted-foreground">全平台聚合供给与号池管理中台</p>
-
-      <div class="orbital-role-pill mt-4 inline-flex items-center gap-2 rounded-full px-3 py-1 text-[11px]">
-        <span class="orbital-role-dot h-1.5 w-1.5 rounded-full"></span>
-        <span>支持管理员 / 供应商账号登录 · 自动匹配角色视图</span>
-      </div>
-    </div>
-
-    <!-- 登录表单 -->
-    <ElForm
-      ref="formRef"
-      :model="form"
-      :rules="rules"
-      class="orbital-form"
-      label-position="top"
-      size="large"
-      @submit.prevent="handleSubmit"
-    >
-      <ElFormItem label="账号" prop="username">
+  <SpPanel class="login-card" flush aria-labelledby="brand">
+    <SpNotice v-if="gateway" tone="warn" title="上游网关暂时不可用，请稍后重新登录。" />
+    <header>
+      <img :src="APP_LOGO" width="48" height="48" alt="" />
+      <h1 id="brand" class="sp-page-title">星枢</h1>
+      <p>全平台聚合供给与号池管理中台</p>
+      <p class="hint">管理员和供应商使用同一入口，登录后自动进入对应视图</p>
+    </header>
+    <ElForm label-position="top" novalidate @submit.prevent="handleSubmit">
+      <ElFormItem label="账号" :class="{ 'is-error': field === 'username' || field === 'both' }">
         <ElInput
-          v-model="form.username"
+          ref="accountInput"
+          v-model="username"
+          name="username"
           autocomplete="username"
           clearable
-          placeholder="请输入管理员或供应商用户名"
-          @keyup.enter="handleSubmit"
-        />
-      </ElFormItem>
-
-      <ElFormItem label="密码" prop="password">
-        <ElInput
-          v-model="form.password"
-          autocomplete="current-password"
-          placeholder="请输入密码"
-          show-password
-          type="password"
-          @keyup.enter="handleSubmit"
-        />
-      </ElFormItem>
-
-      <ElFormItem class="mb-2 mt-6">
-        <ElButton
-          :loading="authStore.loginLoading"
-          class="orbital-submit-btn w-full"
-          native-type="submit"
-          type="primary"
+          required
+          :disabled="auth.loginLoading"
+          placeholder="请输入管理员或供应商账号"
+          :aria-invalid="field === 'username' || field === 'both'"
+          aria-describedby="login-error"
+          @input="clearError"
         >
-          {{ authStore.loginLoading ? '正在验证身份...' : '登录星枢' }}
-        </ElButton>
+          <template #prefix>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
+              <circle cx="12" cy="8" r="5" />
+              <path d="M20 21a8 8 0 0 0-16 0" />
+            </svg>
+          </template>
+        </ElInput>
+        <span v-if="field === 'username'" id="login-error" class="feedback sp-text-bad" role="alert">{{ formatSafeText(error) }}</span>
       </ElFormItem>
+      <ElFormItem label="密码" :class="{ 'is-error': field === 'password' || field === 'both' }">
+        <ElInput
+          :key="Number(auth.loginLoading)"
+          ref="passwordInput"
+          v-model="password"
+          type="password"
+          name="password"
+          autocomplete="current-password"
+          :prefix-icon="LockKeyhole"
+          show-password
+          required
+          :disabled="auth.loginLoading"
+          placeholder="请输入密码"
+          :aria-invalid="field === 'password' || field === 'both'"
+          aria-describedby="login-error"
+          @input="clearError"
+        />
+        <span v-if="error && field !== 'username'" id="login-error" class="feedback sp-text-bad" role="alert">{{ formatSafeText(error) }}</span>
+        <span v-if="remaining" class="feedback sp-text-warn" role="timer">
+          登录请求过于频繁，请在 {{ remaining }} 秒后重试。
+        </span>
+      </ElFormItem>
+      <ElButton
+        native-type="submit"
+        type="primary"
+        :loading="auth.loginLoading"
+        :disabled="!!remaining"
+      >
+        {{ auth.loginLoading ? '正在验证身份…' : '登录星枢' }}
+      </ElButton>
     </ElForm>
-
-    <!-- 底部安全说明 -->
-    <div class="mt-5 flex items-center justify-center gap-2 border-t border-border pt-4 text-[11px] text-muted-foreground">
-      <span>独立会话隔离</span>
-      <span>·</span>
-      <span>角色权限自适应</span>
-      <span>·</span>
-      <span>防 CSRF 保护</span>
-    </div>
-  </section>
+  </SpPanel>
 </template>
 
 <style scoped>
-.orbital-card {
-  background: var(--sp-surface);
-  border: 1px solid var(--sp-border-strong);
-  box-shadow: var(--sp-pop-shadow);
+.login-card {
+  padding: 32px;
 }
-
-.orbital-logo-box {
-  background: var(--sp-surface-2);
-  border: 1px solid var(--sp-border-strong);
-  box-shadow: var(--sp-edge);
+header {
+  padding-bottom: 20px;
+  text-align: center;
 }
-
-.orbital-role-pill {
-  color: var(--sp-accent);
-  background: color-mix(in srgb, var(--sp-accent) 10%, transparent);
-  border: 1px solid color-mix(in srgb, var(--sp-accent) 26%, transparent);
+header img {
+  margin: 0 auto 12px;
 }
-
-.orbital-role-dot {
-  background-color: var(--sp-accent);
+header p {
+  margin-top: 6px;
+  color: var(--sp-fg-2);
 }
-
-.orbital-form :deep(.el-form-item__label) {
-  padding-bottom: 6px;
+.hint {
+  margin-top: 12px;
   font-size: 12px;
-  font-weight: 500;
-  color: var(--sp-t2);
+  color: var(--sp-muted);
 }
-
-.orbital-submit-btn {
-  height: 40px;
-  font-weight: 600;
-  letter-spacing: 0.03em;
+.sp-alert {
+  margin-bottom: 20px;
+}
+.el-form {
+  display: grid;
+  gap: 14px;
+}
+.el-form-item {
+  margin: 0;
+}
+.is-error :deep(.el-input__wrapper.is-focus) {
+  box-shadow: inset 0 0 0 1px var(--sp-bad), var(--sp-focus-ring-bad);
+}
+.el-form-item :deep(.el-form-item__label) {
+  margin-bottom: 6px;
+  font: 500 12px/1.4 var(--sp-font);
+  color: var(--sp-fg-2);
+}
+.feedback {
+  margin-top: 6px;
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.el-button {
+  margin-top: 6px;
+  font-size: 13px;
 }
 </style>
