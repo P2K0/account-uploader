@@ -1,181 +1,95 @@
 <script lang="ts" setup>
-import { computed, onActivated, onMounted, reactive, ref, watch } from 'vue';
+import type { Action, Choice } from '#/components/starpivot/types';
+
+import { computed, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
 import { Page } from '@vben/common-ui';
+import { Plus, Search } from '@vben/icons';
+import { useUserStore } from '@vben/stores';
 
+import { useElementSize } from '@vueuse/core';
 import {
-  ElAlert,
   ElButton,
-  ElCheckbox,
-  ElCheckboxGroup,
   ElDescriptions,
   ElDescriptionsItem,
   ElDialog,
-  ElEmpty,
-  ElForm,
-  ElFormItem,
   ElInput,
   ElMessage,
-  ElMessageBox,
   ElOption,
   ElPagination,
-  ElPopover,
-  ElRadioButton,
-  ElRadioGroup,
   ElSelect,
-  ElSpace,
+  ElSkeletonItem,
   ElTable,
   ElTableColumn,
-  ElTag,
+  ElTooltip,
 } from 'element-plus';
 
 import {
-  ACCOUNT_STATUS_TAG,
   formatAccountStatus,
   formatProviderLabel,
   formatProxyStatus,
+  formatStatusMessage,
   uploaderApi,
 } from '#/api/uploader';
+import SpBatchBar from '#/components/starpivot/SpBatchBar.vue';
+import SpColumns from '#/components/starpivot/SpColumns.vue';
+import SpConfirm from '#/components/starpivot/SpConfirm.vue';
+import SpDrawer from '#/components/starpivot/SpDrawer.vue';
+import SpFilterBar from '#/components/starpivot/SpFilterBar.vue';
+import SpMeter from '#/components/starpivot/SpMeter.vue';
+import SpMetrics from '#/components/starpivot/SpMetrics.vue';
+import SpNotice from '#/components/starpivot/SpNotice.vue';
+import SpPageHead from '#/components/starpivot/SpPageHead.vue';
+import SpPanel from '#/components/starpivot/SpPanel.vue';
+import SpRowActions from '#/components/starpivot/SpRowActions.vue';
+import SpState from '#/components/starpivot/SpState.vue';
+import SpStatusTabs from '#/components/starpivot/SpStatusTabs.vue';
+import SpStatusTag from '#/components/starpivot/SpStatusTag.vue';
+import { usePageRefresh } from '#/components/starpivot/usePageRefresh';
+import { usePoolBadge } from '#/components/starpivot/usePoolBadge';
 
 defineOptions({ name: 'UploaderAccounts' });
 
+type Row = Record<string, any>;
+const provider = 'antigravity';
+const statuses = ['', 'ready', 'paused', 'needs_auth', 'banned', 'archived'];
 const COLUMNS_STORAGE_KEY = 'uploader:accounts:visible-columns:v1';
 
 const COLUMN_OPTIONS = [
   { key: 'platform', label: '平台 / 类型' },
-  { key: 'quota', label: '实时配额 & 负载' },
-  { key: 'groupProxy', label: '分组 & 代理' },
+  { key: 'quota', label: '实时配额 / 负载' },
+  { key: 'groupProxy', label: '分组 / 代理' },
   { key: 'revenue', label: '今日 / 累计收益' },
   { key: 'error', label: '异常信息' },
   { key: 'updatedAt', label: '更新时间' },
 ] as const;
 
-type ColumnKey = (typeof COLUMN_OPTIONS)[number]['key'];
-const DEFAULT_VISIBLE_COLUMNS: ColumnKey[] = COLUMN_OPTIONS.map((item) => item.key);
-
-const STATUS_CAPSULES: Array<{
-  label: string;
-  tagType: 'danger' | 'info' | 'primary' | 'success' | 'warning';
-  value: string;
-}> = [
-  { value: '', label: '全部', tagType: 'primary' },
-  { value: 'ready', label: '可调度', tagType: 'success' },
-  { value: 'paused', label: '已暂停', tagType: 'info' },
-  { value: 'needs_auth', label: '认证异常', tagType: 'warning' },
-  { value: 'banned', label: '已封禁', tagType: 'danger' },
-];
-
-interface NormalizedModelQuota {
-  cooldownText: string;
-  model: string;
-  remainingText: string;
-  rpmText: string;
-  statusLabel: string;
-  statusType: 'danger' | 'info' | 'success' | 'warning';
-}
-
-function loadSavedColumns(): ColumnKey[] {
+const defaults = ['quota', 'groupProxy', 'revenue', 'error'];
+function loadSavedColumns(): string[] {
   try {
-    const raw = localStorage.getItem(COLUMNS_STORAGE_KEY);
-    if (!raw) return [...DEFAULT_VISIBLE_COLUMNS];
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [...DEFAULT_VISIBLE_COLUMNS];
-    const valid = new Set<string>(DEFAULT_VISIBLE_COLUMNS);
-    const filtered = parsed.filter((item): item is ColumnKey => typeof item === 'string' && valid.has(item));
-    return filtered.length ? filtered : [...DEFAULT_VISIBLE_COLUMNS];
+    const saved: unknown = JSON.parse(localStorage.getItem(COLUMNS_STORAGE_KEY) || 'null');
+    if (Array.isArray(saved)) {
+      const valid = COLUMN_OPTIONS.filter(({ key }) => saved.includes(key)).map(({ key }) => key);
+      if (valid.length || !saved.length) return valid;
+    }
   } catch {
-    return [...DEFAULT_VISIBLE_COLUMNS];
+    /* 本地存储不可用时使用默认列 */
   }
+  return [...defaults];
 }
-
-const viewMode = ref<'active' | 'archived'>('active');
-
-const loading = ref(false);
-const batchLoading = ref(false);
-const items = ref<Array<Record<string, any>>>([]);
-const total = ref(0);
-const tableRef = ref<null | { clearSelection: () => void }>(null);
-const selectedRows = ref<Array<Record<string, any>>>([]);
-const visibleColumns = ref<ColumnKey[]>(loadSavedColumns());
-
-// 已归档账号视图状态
-const archivedLoading = ref(false);
-const archivedItems = ref<Array<Record<string, any>>>([]);
-const archivedTotal = ref(0);
-const archivedSummary = ref<Record<string, any>>({});
-const archivedQuery = reactive({
-  page: 1,
-  limit: 20,
-});
-
-// 更换代理弹窗状态
-const proxyDialogVisible = ref(false);
-const proxyOptionsLoading = ref(false);
-const proxySaving = ref(false);
-const proxyOptions = ref<Array<Record<string, any>>>([]);
-const proxyTargetRow = ref<null | Record<string, any>>(null);
-const selectedProxyId = ref('');
-
-const statusCounts = reactive<Record<string, null | number>>({
-  '': null,
-  ready: null,
-  paused: null,
-  needs_auth: null,
-  banned: null,
-});
-
-const route = useRoute();
-const router = useRouter();
-
-// AGY 工作台风格 5 列 KPI 概览指标
-const kpiSummary = computed(() => {
-  const totalCount = statusCounts[''] ?? total.value ?? 0;
-  const readyCount = statusCounts.ready ?? 0;
-  const needsAuthCount = statusCounts.needs_auth ?? 0;
-  const bannedCount = statusCounts.banned ?? 0;
-  const readyPct = totalCount > 0 ? Math.round((readyCount / totalCount) * 100) : 0;
-
-  let pageTodayRevenue = 0;
-  let pageTotalRevenue = 0;
-  for (const item of items.value) {
-    const todayVal = Number(item?.revenue?.today_revenue ?? item?.revenue?.today ?? 0);
-    const totalVal = Number(item?.revenue?.total_revenue ?? item?.revenue?.total ?? 0);
-    if (Number.isFinite(todayVal)) pageTodayRevenue += todayVal;
-    if (Number.isFinite(totalVal)) pageTotalRevenue += totalVal;
-  }
-
-  return {
-    totalCount,
-    readyCount,
-    readyPct,
-    needsAuthCount,
-    bannedCount,
-    pageTodayRevenue,
-    pageTotalRevenue,
-  };
-});
-
-function getQuotaBarColor(pct: number): string {
-  if (pct <= 25) return 'sp-bar-red';
-  if (pct <= 60) return 'sp-bar-yellow';
-  return 'sp-bar-green';
-}
-
-function goUploader() {
-  void router.push('/uploader');
-}
-
-const query = reactive({
-  page: 1,
-  limit: 20,
-  q: '',
-  // MVP 固定只查询 Antigravity 平台
-  provider: 'antigravity',
-  account_type: '',
-  status: '',
-  group: '',
-});
+const visibleColumns = ref(loadSavedColumns());
+watch(
+  visibleColumns,
+  (val) => {
+    try {
+      localStorage.setItem(COLUMNS_STORAGE_KEY, JSON.stringify(val));
+    } catch {
+      // 忽略本地存储写入异常
+    }
+  },
+  { deep: true },
+);
 
 const APPEALED_STORAGE_KEY = 'sp_appealed_accounts_v1';
 const appealedAccountIds = ref<string[]>(loadAppealedIds());
@@ -194,75 +108,475 @@ function isAppealed(id: unknown): boolean {
   return appealedAccountIds.value.includes(String(id ?? ''));
 }
 
-function markAppealed(id: unknown, appealed = true) {
-  const key = String(id ?? '');
-  if (!key) return;
-  const next = new Set(appealedAccountIds.value);
-  if (appealed) next.add(key);
-  else next.delete(key);
-  appealedAccountIds.value = [...next];
-  try {
-    localStorage.setItem(APPEALED_STORAGE_KEY, JSON.stringify(appealedAccountIds.value));
-  } catch {
-    // 忽略本地存储写入异常
-  }
-}
+const route = useRoute();
+const router = useRouter();
+const badge = usePoolBadge();
+const users = useUserStore();
+const scope = computed(() => {
+  const user = users.userInfo;
+  return user && user.roles?.some((role) => role === 'admin' || role === 'vendor')
+    ? JSON.stringify([user.userId, user.username, user.roles, user.vendorLevel])
+    : '';
+});
+const active = ref(false);
+const status = ref('');
+const archived = computed(() => status.value === 'archived');
+const counts = ref<Record<string, null | number>>({});
+const tabs = computed<Choice[]>(() =>
+  statuses.map((key) => ({
+    key,
+    label: key ? formatAccountStatus(key) : '全部',
+    count: counts.value[key],
+    tone: key === 'needs_auth' ? 'warn' : key === 'banned' ? 'bad' : undefined,
+    disabled: saving.value,
+  })),
+);
+const readyRatio = computed(() => {
+  const all = counts.value[''];
+  const ready = counts.value.ready;
+  return all && ready != null ? ((ready / all) * 100).toFixed(1) + '%' : '—';
+});
 
-const appealDialogVisible = ref(false);
-const appealTargetRow = ref<null | Record<string, any>>(null);
+const filter = reactive({ q: '', account_type: '', group: '' });
+const search = ref('');
+const groupInput = ref('');
+const groups = ref<string[]>([]);
+const page = ref(1);
+const limit = ref(20);
+const total = ref(0);
+const updatedAt = ref<Date | null>(null);
+const loading = ref(false);
+const error = ref('');
+const items = ref<Row[]>([]);
+const summary = ref<Row>({});
+const table = ref<{ clearSelection: () => void }>();
+const selection = ref<Row[]>([]);
+const saving = ref(false);
+const busy = computed(() => saving.value || loading.value || !!error.value);
+const drawer = ref(false);
+const detailId = ref('');
+const detail = computed(() => items.value.find((row) => String(row.id) === detailId.value));
+const dialog = ref('');
+const targets = ref<Row[]>([]);
+const batch = ref(false);
+const proxyId = ref('');
+const proxyLoading = ref(false);
+const proxies = ref(new Map<string, Row>());
+const notes = new Map<string, string>();
 const appealNote = ref('');
-const batchProxyTargets = ref<Array<Record<string, any>>>([]);
-
-// 从路由 query 同步状态筛选（如从数据大屏点击“已封禁账号”跳转过来）
-function syncStatusFromRoute() {
-  const qStatus = route.query.status;
-  if (typeof qStatus === 'string' && ['banned', 'needs_auth', 'paused', 'ready'].includes(qStatus)) {
-    if (query.status !== qStatus) {
-      query.status = qStatus;
-      query.page = 1;
-    }
-    viewMode.value = 'active';
-  }
+const marked = ref(false);
+const target = computed(() => targets.value[0]);
+const frame = ref<HTMLElement>();
+const { width } = useElementSize(computed(() => (active.value ? frame.value : undefined)));
+// 默认列合计 996px，宽屏优先把增量分给异常、分组和代理。
+const extra = computed(() =>
+  Math.max(
+    0,
+    width.value -
+      996 -
+      (visibleColumns.value.includes('platform') ? 108 : 0) -
+      (visibleColumns.value.includes('updatedAt') ? 115 : 0),
+  ),
+);
+function columnWidth(base: number, share: number) {
+  return base + Math.floor(extra.value * share);
 }
 
-const modelDetailVisible = ref(false);
-const modelDetailRow = ref<null | Record<string, any>>(null);
+function clearSelection() {
+  table.value?.clearSelection();
+  selection.value = [];
+}
+function clearFilters() {
+  search.value = groupInput.value = filter.q = filter.group = filter.account_type = '';
+}
+function syncStatusFromRoute() {
+  const raw = route.query.status;
+  return setStatus(typeof raw === 'string' && statuses.includes(raw) ? raw : '');
+}
+function setStatus(next: string) {
+  if (next === status.value) return false;
+  status.value = next;
+  if (archived.value) clearFilters();
+  page.value = 1;
+  return true;
+}
+function selectStatus(key: string) {
+  // Vben 以完整路由为缓存键。页内切档保留搜索草稿及已提交的筛选。
+  if (setStatus(key)) void loadList();
+}
+function applySearch() {
+  filter.q = search.value.trim();
+  if (!groups.value.length) filter.group = groupInput.value.trim();
+  changePage(1);
+}
+function resetFilters() {
+  clearFilters();
+  if (status.value) selectStatus('');
+  else changePage(1);
+}
+function changePage(value: number, size = limit.value) {
+  page.value = size === limit.value ? value : 1;
+  limit.value = size;
+  void loadList();
+}
+
+function safe(value: unknown) {
+  return formatStatusMessage(value).replace(/[^\s/@:]+:[^\s/@]+@/g, '[已隐藏]@');
+}
+function address(raw: unknown) {
+  const text = String(raw ?? '').trim();
+  if (!text) return '';
+  try {
+    const url = new URL(text.includes('://') ? text : 'http://' + text);
+    return url.host
+      ? (text.includes('://') ? url.protocol + '//' : '') +
+          (text.includes('@') ? '••••@' : '') +
+          url.host
+      : '';
+  } catch {
+    return '';
+  }
+}
+function proxyInfo(row: Row) {
+  const id = String(row.proxy_pool_id || row.proxy_id || row.proxy?.id || row.proxy || '');
+  const node = proxies.value.get(id);
+  if (node) return node;
+  const endpoint = address(
+    row.proxy?.masked_address || row.proxy?.address || (id.includes(':') ? id : ''),
+  );
+  return {
+    name: row.proxy?.name
+      ? safe(row.proxy.name)
+      : endpoint || (id && !/[:@]/.test(id) ? safe(id) : '默认代理'),
+    address: '',
+  };
+}
+function proxyText(row: Row) {
+  const node = proxyInfo(row);
+  return [node.name, node.address].filter(Boolean).join(' · ');
+}
+
+let generation = 0;
+let listVersion = 0;
+let countVersion = 0;
+let proxyVersion = 0;
+async function loadProxies() {
+  const version = ++proxyVersion;
+  proxyLoading.value = true;
+  const nodes = new Map<string, Row>();
+  try {
+    for (let n = 1; ; n++) {
+      const result = await uploaderApi.listProxies({ page: n, limit: 100 });
+      if (version !== proxyVersion) return;
+      const list: Row[] = Array.isArray(result) ? result : (result.items ?? []);
+      const previous = nodes.size;
+      for (const node of list) {
+        if (node.id == null) continue;
+        const id = String(node.id);
+        const host = address(node.masked_address || node.address || node.url || node.endpoint);
+        const name = safe(node.name || node.label || id);
+        nodes.set(id, {
+          id,
+          revision: node.revision,
+          name,
+          address: host,
+          status: node.status,
+          label: [formatProxyStatus(node.status), name, host].filter(Boolean).join(' · '),
+        });
+      }
+      if (nodes.size === previous || !(nodes.size < result.total)) break;
+    }
+    proxies.value = nodes;
+  } catch {
+    if (version === proxyVersion) proxies.value.clear();
+  } finally {
+    if (version === proxyVersion) proxyLoading.value = false;
+  }
+}
+async function loadGroups(version: number) {
+  try {
+    const data = await uploaderApi.getOptions();
+    const names = (list: unknown): string[] =>
+      Array.isArray(list)
+        ? list.filter((g): g is string => typeof g === 'string' && !!g.trim() && safe(g) === g)
+        : [];
+    const scoped = names(data.groups_by_provider?.[provider]);
+    if (version === generation) groups.value = scoped.length ? scoped : names(data.groups);
+  } catch {
+    if (version === generation) groups.value = [];
+  }
+}
+async function loadCounts() {
+  const version = ++countVersion;
+  await Promise.all(
+    statuses.map(async (key) => {
+      let value = null;
+      try {
+        const result =
+          key === 'archived'
+            ? await uploaderApi.listArchivedAccounts({ page: 1, limit: 1 })
+            : await uploaderApi.listAccounts({
+                provider,
+                status: key,
+                page: 1,
+                limit: 1,
+                include_runtime: '0',
+                include_revenue: '0',
+              });
+        if (Number.isSafeInteger(result.total) && result.total >= 0) value = result.total;
+      } catch {
+        /* 计数不可用时不拿命中数代替 */
+      }
+      if (version === countVersion) counts.value[key] = value;
+    }),
+  );
+}
+
+async function loadList(reset = true) {
+  if (!scope.value || !active.value) return;
+  const version = ++listVersion;
+  clearSelection();
+  if (reset) {
+    items.value = [];
+    summary.value = {};
+    total.value = 0;
+    drawer.value = false;
+    dialog.value = '';
+  }
+  error.value = '';
+  loading.value = true;
+  try {
+    const params = { page: page.value, limit: limit.value };
+    const result = archived.value
+      ? await uploaderApi.listArchivedAccounts(params)
+      : await uploaderApi.listAccounts({
+          ...params,
+          ...filter,
+          provider,
+          status: status.value,
+        });
+    if (version !== listVersion) return;
+    if (!Array.isArray(result?.items) || !Number.isSafeInteger(result.total) || result.total < 0)
+      throw new Error('账号列表响应不完整');
+    const last = Math.max(1, Math.ceil(result.total / limit.value));
+    if (page.value > last) {
+      page.value = last;
+      return await loadList();
+    }
+    items.value = result.items;
+    total.value = result.total;
+    summary.value = result.summary ?? result.billing_summary ?? {};
+    if (!detail.value) drawer.value = false;
+    updatedAt.value = new Date();
+  } catch (e) {
+    if (version === listVersion)
+      error.value = safe(e instanceof Error ? e.message : '') || '账号列表读取失败';
+  } finally {
+    if (version === listVersion) loading.value = false;
+  }
+}
+function refreshPage(reset = false) {
+  if (!scope.value || !active.value) return;
+  const version = ++generation;
+  return Promise.all([
+    loadList(reset),
+    loadCounts(),
+    loadGroups(version),
+    loadProxies(),
+    badge.refresh(),
+  ]);
+}
+function stop() {
+  active.value = false;
+  generation++;
+  listVersion++;
+  countVersion++;
+  proxyVersion++;
+  loading.value = proxyLoading.value = false;
+  clearSelection();
+}
+usePageRefresh(async () => {
+  const changed = !active.value && syncStatusFromRoute();
+  active.value = true;
+  if (!saving.value) await refreshPage(changed);
+}, stop);
 
 watch(
-  visibleColumns,
-  (val) => {
-    try {
-      localStorage.setItem(COLUMNS_STORAGE_KEY, JSON.stringify(val));
-    } catch {
-      // 忽略本地存储写入异常
-    }
+  scope,
+  () => {
+    const wasActive = active.value;
+    stop();
+    active.value = wasActive;
+    counts.value = {};
+    items.value = [];
+    groups.value = [];
+    targets.value = [];
+    proxies.value.clear();
+    notes.clear();
+    clearFilters();
+    page.value = 1;
+    updatedAt.value = null;
+    total.value = 0;
+    summary.value = {};
+    error.value = appealNote.value = proxyId.value = detailId.value = dialog.value = '';
+    drawer.value = false;
+    void refreshPage(true);
   },
-  { deep: true },
+  { flush: 'sync' },
+);
+watch(
+  () => route.query.status,
+  () => {
+    if (active.value && route.path === '/accounts' && syncStatusFromRoute()) void loadList();
+  },
 );
 
-function isColumnVisible(key: ColumnKey): boolean {
-  return visibleColumns.value.includes(key);
+function numeric(value: unknown): null | number {
+  if (typeof value !== 'number' && (typeof value !== 'string' || !value.trim())) return null;
+  const num = Number(value);
+  return Number.isFinite(num) ? num : null;
 }
-
-function resetColumns() {
-  visibleColumns.value = [...DEFAULT_VISIBLE_COLUMNS];
+function amount(value: unknown) {
+  const num = numeric(value);
+  return num == null
+    ? '—'
+    : '$' +
+        num.toLocaleString('en-US', {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+        });
 }
-
-function getLoadPct(row: Record<string, any>): number {
-  const active = Number(row.runtime?.active_requests ?? row.runtime?.in_flight ?? 0);
-  const max = Number(row.concurrency ?? 0);
-  if (!Number.isFinite(max) || max <= 0) return 0;
-  return Math.min(100, Math.round((active / max) * 100));
+function precise(value: unknown, archive = false) {
+  const num = numeric(value);
+  if (num == null) return '—';
+  if (!archive && (num === 0 || Math.abs(num) >= 0.01)) return amount(num);
+  return (
+    '$' +
+    num.toLocaleString('en-US', {
+      minimumFractionDigits: 4,
+      maximumFractionDigits: 20,
+    })
+  );
 }
-
-function getQuotaLabel(row: Record<string, any>): string {
-  const rt = row.runtime;
-  if (!rt) return '暂无实时状态';
-  if (typeof rt.remaining_pct === 'number') return `剩余配额 ${rt.remaining_pct}%`;
-  if (rt.rpm !== undefined) return `RPM ${rt.rpm}`;
-  return '运行正常';
+function revenue(row: Row, period: 'today' | 'total') {
+  const raw = row.revenue?.[period + '_revenue'] ?? row.revenue?.[period];
+  const vendor = numeric(raw?.vendor_amount);
+  const billed = numeric(raw?.billed_amount);
+  const value =
+    vendor != null && vendor > 0
+      ? vendor
+      : billed != null && billed > 0
+        ? billed
+        : numeric(raw?.estimated_amount ?? raw);
+  const requests = numeric(raw?.requests);
+  return {
+    value,
+    tip:
+      precise(value) + (requests == null ? '' : ' · ' + requests.toLocaleString('en-US') + ' 次'),
+  };
 }
+function revenueTip(row: Row) {
+  return '今日 ' + revenue(row, 'today').tip + '，累计 ' + revenue(row, 'total').tip;
+}
+function requests(row: Row) {
+  return numeric(row.requests ?? row.total_requests ?? row.usage?.requests);
+}
+function cost(row: Row) {
+  return numeric(row.estimated_amount ?? row.total_estimated_amount ?? row.usage?.estimated_amount);
+}
+function compact(value: null | number) {
+  return value == null
+    ? '—'
+    : value.toLocaleString('en-US', {
+        notation: 'compact',
+        maximumFractionDigits: 1,
+      });
+}
+function sum(read: (row: Row) => null | number) {
+  const values = items.value.map(read).filter((n) => n != null);
+  return values.length ? values.reduce((n, v) => n + v, 0) : null;
+}
+const metrics = computed(() => {
+  if (archived.value) {
+    const hits = requests(summary.value);
+    const spent = cost(summary.value) ?? numeric(summary.value.total_amount);
+    const count = hits ?? sum(requests);
+    const value = spent ?? sum(cost);
+    return [
+      { label: '归档账号', value: total.value },
+      {
+        label: hits == null ? '本页请求' : '累计请求',
+        value: compact(count) + ' 次',
+        tip: count?.toLocaleString('en-US'),
+      },
+      {
+        label: spent == null ? '本页历史消耗' : '历史消耗',
+        value: amount(value),
+        tip: precise(value, true),
+      },
+    ];
+  }
+  const today = sum((row) => revenue(row, 'today').value);
+  const lifetime = sum((row) => revenue(row, 'total').value);
+  return [
+    { label: '可调度占比', value: readyRatio.value },
+    { label: '本页今日跑量', value: amount(today), tip: precise(today) },
+    { label: '本页累计收益', value: amount(lifetime), tip: precise(lifetime) },
+  ];
+});
 
+function accountName(row: Row) {
+  return safe(row.name || row.email || row.id);
+}
+function accountTip(row: Row) {
+  return [accountName(row), safe(row.email), 'ID ' + safe(row.id)].filter(Boolean).join(' · ');
+}
+function groupText(row: Row) {
+  return Array.isArray(row.groups) ? row.groups.map(safe).join('、') || '—' : '—';
+}
+function typeText(row: Row) {
+  return row.account_type === 'bridge'
+    ? '容器'
+    : row.account_type === 'direct'
+      ? '直连'
+      : row.account_type
+        ? '未知'
+        : '—';
+}
+function tier(row: Row) {
+  return safe(
+    row.subscription_tier ?? row.tier ?? row.plan ?? row.runtime?.subscription_tier,
+  ).trim();
+}
+function reason(row: Row) {
+  return safe(
+    row.last_error ||
+      row.error_message ||
+      row.error ||
+      row.runtime?.last_error ||
+      row.runtime?.error,
+  );
+}
+function helpQuery(row: Row) {
+  const text = reason(row);
+  return /429/.test(text)
+    ? '429'
+    : /invalid_grant/i.test(text) || row.status === 'needs_auth'
+      ? 'invalid_grant'
+      : row.status === 'banned'
+        ? '封禁'
+        : undefined;
+}
+function dateText(value: unknown, short = false) {
+  if (!value) return '—';
+  const date = new Date(String(value));
+  if (Number.isNaN(date.getTime())) return '—';
+  const text = date.toLocaleString('sv-SE', {
+    timeZone: 'Asia/Shanghai',
+    hour12: false,
+  });
+  return short ? text.slice(5, 16) : text;
+}
 function getWindowPct(row: Record<string, any>, windowKey: '5h' | '7d'): null | number {
   const rt = row.runtime || {};
   const windows = row.quota_windows || rt.quota_windows || rt.windows || {};
@@ -282,510 +596,109 @@ function getWindowPct(row: Record<string, any>, windowKey: '5h' | '7d'): null | 
   return null;
 }
 
-function getTierLabel(row: Record<string, any>): string {
-  const tier = row.subscription_tier ?? row.tier ?? row.plan ?? row.runtime?.subscription_tier ?? '';
-  return String(tier || '').trim().toUpperCase();
+function quotaTone(value: number) {
+  return value <= 25 ? 'sp-c-bad' : value <= 60 ? 'sp-c-warn' : 'sp-c-ok';
 }
-
-function getStatusPillClass(status?: string): string {
-  switch (String(status || '').toLowerCase()) {
-    case 'ready': {
-      return 'is-green';
-    }
-    case 'needs_auth': {
-      return 'is-yellow';
-    }
-    case 'banned': {
-      return 'is-red';
-    }
-    default: {
-      return 'is-muted';
-    }
-  }
-}
-
-function getErrorText(row: Record<string, any>): string {
-  return (
-    row.last_error ||
-    row.error_message ||
-    row.error ||
-    row.runtime?.last_error ||
-    row.runtime?.error ||
-    ''
-  );
-}
-
-function formatAmountUsd(raw: unknown): string {
-  const num = Number(raw);
-  if (!Number.isFinite(num)) return '$0.00';
-  if (num > 0 && num < 0.01) return `$${num.toFixed(4)}`;
-  return `$${num.toFixed(2)}`;
-}
-
-function formatRevenueText(value: unknown): string {
-  if (value === null || value === undefined || value === '') return '--';
-  if (typeof value === 'number' || typeof value === 'string') {
-    const num = Number(value);
-    return Number.isFinite(num) ? formatAmountUsd(num) : String(value);
-  }
-  if (typeof value === 'object') {
-    const obj = value as Record<string, any>;
-    const vendorAmt = Number(obj.vendor_amount ?? 0);
-    const billedAmt = Number(obj.billed_amount ?? 0);
-    const estimatedAmt = Number(obj.estimated_amount ?? 0);
-    const amount = vendorAmt > 0 ? vendorAmt : billedAmt > 0 ? billedAmt : estimatedAmt;
-    const reqs = Number(obj.requests ?? 0);
-    return Number.isFinite(reqs) ? `${formatAmountUsd(amount)} · ${reqs}次` : formatAmountUsd(amount);
-  }
-  return '--';
-}
-
-function formatTimeText(value?: null | string): string {
-  if (!value) return '-';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return String(value);
-  return date.toLocaleString('zh-CN', { hour12: false });
-}
-
-function syncStatusCounts(res: Record<string, any>, count: number) {
-  const summary = res?.status_counts || res?.counts || res?.summary;
-  if (summary && typeof summary === 'object') {
-    const keys = ['ready', 'paused', 'needs_auth', 'banned'] as const;
-    let sum = 0;
-    let hasAll = true;
-    for (const k of keys) {
-      if (typeof summary[k] === 'number') {
-        statusCounts[k] = summary[k];
-        sum += summary[k];
-      } else {
-        hasAll = false;
-      }
-    }
-    if (typeof summary.total === 'number' || typeof summary.all === 'number') {
-      statusCounts[''] = Number(summary.total ?? summary.all);
-    } else if (hasAll) {
-      statusCounts[''] = sum;
-    }
-    return;
-  }
-
-  // 若后端未返回全量状态分布，仅更新当前无附加条件下的精确总数
-  const hasExtraFilter = Boolean(query.q.trim() || query.group.trim());
-  if (!hasExtraFilter) {
-    statusCounts[query.status] = count;
-  }
-}
-
-async function loadAccounts() {
-  loading.value = true;
-  try {
-    const res = await uploaderApi.listAccounts({
-      page: query.page,
-      limit: query.limit,
-      q: query.q.trim(),
-      provider: query.provider,
-      account_type: query.account_type,
-      status: query.status,
-      group: query.group.trim(),
-    });
-    items.value = res?.items || [];
-    total.value = Number(res?.total ?? 0);
-    syncStatusCounts(res || {}, total.value);
-  } finally {
-    loading.value = false;
-  }
-}
-
-function selectStatusCapsule(statusValue: string) {
-  query.status = statusValue;
-  query.page = 1;
-  void loadAccounts();
-}
-
-function handleSelectionChange(rows: Array<Record<string, any>>) {
-  selectedRows.value = rows;
-}
-
-function clearSelection() {
-  tableRef.value?.clearSelection();
-  selectedRows.value = [];
-}
-
-async function runBatchAction(
-  actionLabel: string,
-  executor: (ids: Array<number | string>) => Promise<Record<string, any>>,
-) {
-  const ids = selectedRows.value
-    .map((row) => row.id)
-    .filter((id): id is number | string => id !== undefined && id !== null && id !== '');
-  if (!ids.length) {
-    ElMessage.warning('请先勾选需要操作的账号');
-    return;
-  }
-
-  batchLoading.value = true;
-  try {
-    const res = await executor(ids);
-    const failed = Number(res?.failed ?? 0);
-    const succeeded = Number(res?.succeeded ?? ids.length - failed);
-    if (failed > 0) {
-      const firstErr =
-        res?.errors?.[0]?.error ||
-        res?.results?.find((item: Record<string, any>) => item?.ok === false)?.error ||
-        '部分账号执行失败';
-      ElMessage.warning(`${actionLabel}完成：成功 ${succeeded} 个，失败 ${failed} 个（${firstErr}）`);
-    } else {
-      ElMessage.success(`${actionLabel}成功（共 ${succeeded} 个账号）`);
-    }
-    clearSelection();
-    await loadAccounts();
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : `${actionLabel}失败`;
-    if (msg) {
-      ElMessage.error(`${actionLabel}失败：${msg}`);
-    }
-  } finally {
-    batchLoading.value = false;
-  }
-}
-
-async function handleBatchStatus(status: 'paused' | 'ready') {
-  const label = status === 'ready' ? '批量恢复调度' : '批量暂停调度';
-  await runBatchAction(label, (ids) => uploaderApi.batchUpdateAccountStatus({ ids, status }));
-}
-
-async function runControlledFrontendBatch<T>(
-  list: T[],
-  concurrency: number,
-  worker: (item: T) => Promise<void>,
-): Promise<{ errors: Array<{ error: string }>; failed: number; succeeded: number }> {
-  let index = 0;
-  let succeeded = 0;
-  let failed = 0;
-  const errors: Array<{ error: string }> = [];
-
-  async function next() {
-    while (index < list.length) {
-      const current = list[index++];
-      if (current === undefined) continue;
-      try {
-        await worker(current);
-        succeeded += 1;
-      } catch (err) {
-        failed += 1;
-        errors.push({ error: err instanceof Error ? err.message : '执行失败' });
-      }
-    }
-  }
-
-  await Promise.all(Array.from({ length: Math.min(concurrency, list.length) }, () => next()));
-  return { errors, failed, succeeded };
-}
-
-async function handleBatchRefreshAuth() {
-  await runBatchAction('批量刷新认证', (ids) => uploaderApi.batchRefreshAccountAuth({ ids }));
-}
-
-async function handleBatchProbeQuota() {
-  await runBatchAction('批量探测配额', (ids) =>
-    runControlledFrontendBatch(ids, 5, async (id) => {
-      await uploaderApi.probeAccountQuota(String(id));
-    }),
-  );
-}
-
-function formatAmount(value: unknown): string {
-  const num = Number(value ?? 0);
-  if (!Number.isFinite(num)) return '$0.0000';
-  return `$${num.toFixed(4)}`;
-}
-
-function maskProxyAddress(raw?: string): string {
-  const text = String(raw || '').trim();
-  if (!text) return '-';
-  return text.replace(/(https?:\/\/|socks5h?:\/\/)([^:@\s]+):([^@\s]+)@/gi, '$1***:***@');
-}
-
-const archivedSummaryDisplay = computed(() => {
-  const s = archivedSummary.value || {};
-  const list = archivedItems.value || [];
-  const totalCount = Number(s.total ?? s.archived_count ?? archivedTotal.value ?? list.length ?? 0);
-  const requestsCount = Number(
-    s.requests ??
-      s.total_requests ??
-      list.reduce((sum, row) => sum + Number(row.requests ?? row.total_requests ?? row.usage?.requests ?? 0), 0),
-  );
-  const estimatedAmount = Number(
-    s.estimated_amount ??
-      s.total_estimated_amount ??
-      s.total_amount ??
-      list.reduce(
-        (sum, row) => sum + Number(row.estimated_amount ?? row.total_estimated_amount ?? row.usage?.estimated_amount ?? 0),
-        0,
-      ),
-  );
+function load(row: Row) {
+  const value = numeric(row.runtime?.active_requests ?? row.runtime?.in_flight);
+  const max = numeric(row.concurrency);
   return {
-    estimatedAmount,
-    requestsCount,
-    totalCount,
+    value,
+    max,
+    text:
+      value != null && value >= 0 && max != null && max > 0
+        ? Math.min(100, Math.round((value / max) * 100)) + '%'
+        : '—',
   };
-});
-
-async function loadArchivedAccounts() {
-  archivedLoading.value = true;
-  try {
-    const res = await uploaderApi.listArchivedAccounts({
-      page: archivedQuery.page,
-      limit: archivedQuery.limit,
-    });
-    archivedItems.value = Array.isArray(res?.items) ? res.items : [];
-    archivedTotal.value = Number(res?.total ?? archivedItems.value.length ?? 0);
-    archivedSummary.value = res?.summary || res?.billing_summary || {};
-  } finally {
-    archivedLoading.value = false;
-  }
 }
-
-function handleViewModeChange(mode: boolean | number | string | undefined) {
-  if (mode === 'archived') {
-    archivedQuery.page = 1;
-    void loadArchivedAccounts();
-  } else {
-    void loadAccounts();
-  }
+function windows(row: Row) {
+  return [
+    { label: '5 小时', value: getWindowPct(row, '5h') },
+    { label: '周限', value: getWindowPct(row, '7d') },
+  ].filter((item) => item.value != null);
 }
-
-async function handleBatchArchive() {
-  if (!selectedRows.value.length) return;
-  try {
-    await ElMessageBox.confirm(
-      `确认批量归档已选中的 ${selectedRows.value.length} 个账号？归档后账号将移入已归档列表，历史计费数据仍保留。`,
-      '批量归档确认',
-      { type: 'warning' },
-    );
-  } catch {
-    return;
-  }
-  await runBatchAction('批量归档', () =>
-    uploaderApi.bulkArchiveAccounts(
-      selectedRows.value.map((row) => ({
-        id: String(row.id),
-        revision: row.revision ?? 0,
-      })),
-    ),
+function overview(row: Row) {
+  const pct = numeric(row.runtime?.remaining_pct);
+  const rpm = numeric(row.runtime?.rpm);
+  return pct != null
+    ? '剩余配额 ' + pct + '%'
+    : rpm != null
+      ? 'RPM ' + rpm
+      : row.runtime
+        ? ''
+        : '暂无实时状态';
+}
+function quotaTip(row: Row) {
+  const { value, max } = load(row);
+  const fields = windows(row).map((w) => w.label + '剩余 ' + w.value + '%');
+  return [
+    '在途 ' + (value ?? '—') + ' / 并发 ' + (max ?? '—'),
+    ...(fields.length ? fields : [overview(row)]),
+  ]
+    .filter(Boolean)
+    .join('　');
+}
+function cooldown(row: Row) {
+  const until = row.cooldown_until ?? row.runtime?.cooldown_until;
+  if (
+    !until ||
+    !(
+      row.cooling === true ||
+      row.in_cooldown === true ||
+      row.runtime?.cooling === true ||
+      row.runtime?.in_cooldown === true
+    )
+  )
+    return '';
+  const minutes = Math.ceil(
+    (Date.parse(until) - (updatedAt.value?.getTime() ?? Date.now())) / 60000,
   );
+  return minutes > 0 ? '冷却中 · ' + minutes + ' 分钟后恢复' : '';
 }
 
-async function openAssignProxyDialog(row: Record<string, any>) {
-  batchProxyTargets.value = [];
-  proxyTargetRow.value = row;
-  selectedProxyId.value = String(row.proxy_id || row.proxy_pool_id || '');
-  proxyDialogVisible.value = true;
-  proxyOptionsLoading.value = true;
-  try {
-    const res = await uploaderApi.listProxies({ page: 1, limit: 100 });
-    proxyOptions.value = Array.isArray(res) ? res : Array.isArray(res?.items) ? res.items : [];
-  } finally {
-    proxyOptionsLoading.value = false;
-  }
-}
-
-async function openBatchAssignProxyDialog() {
-  if (!selectedRows.value.length) return;
-  proxyTargetRow.value = null;
-  batchProxyTargets.value = [...selectedRows.value];
-  selectedProxyId.value = '';
-  proxyDialogVisible.value = true;
-  proxyOptionsLoading.value = true;
-  try {
-    const res = await uploaderApi.listProxies({ page: 1, limit: 100 });
-    proxyOptions.value = Array.isArray(res) ? res : Array.isArray(res?.items) ? res.items : [];
-  } finally {
-    proxyOptionsLoading.value = false;
-  }
-}
-
-async function submitAssignProxy() {
-  if (!selectedProxyId.value) {
-    ElMessage.warning('请选择需要绑定的代理节点');
-    return;
-  }
-  const chosenProxy = proxyOptions.value.find((item) => String(item.id) === selectedProxyId.value);
-  const targets = batchProxyTargets.value.length
-    ? batchProxyTargets.value
-    : proxyTargetRow.value?.id
-      ? [proxyTargetRow.value]
-      : [];
-  if (!targets.length) return;
-
-  proxySaving.value = true;
-  try {
-    if (targets.length === 1) {
-      const target = targets[0]!;
-      await uploaderApi.assignAccountProxy(String(target.id), {
-        proxy_id: selectedProxyId.value,
-        proxy_revision: chosenProxy?.revision,
-        revision: target.revision ?? 0,
-      });
-      ElMessage.success('账号代理已更换');
-    } else {
-      const summary = await runControlledFrontendBatch(targets, 5, async (target) => {
-        await uploaderApi.assignAccountProxy(String(target.id), {
-          proxy_id: selectedProxyId.value,
-          proxy_revision: chosenProxy?.revision,
-          revision: target.revision ?? 0,
-        });
-      });
-      if (summary.failed > 0) {
-        ElMessage.warning(`批量换代理完成：成功 ${summary.succeeded}，失败 ${summary.failed}`);
-      } else {
-        ElMessage.success(`已为 ${summary.succeeded} 个账号更换代理`);
-      }
-      clearSelection();
-    }
-    proxyDialogVisible.value = false;
-    await loadAccounts();
-  } finally {
-    proxySaving.value = false;
-  }
-}
-
-function openAppealDialog(row: Record<string, any>) {
-  appealTargetRow.value = row;
-  appealNote.value = '';
-  appealDialogVisible.value = true;
-}
-
-function copyAppealText(text?: string) {
-  if (!text) return;
-  void navigator.clipboard.writeText(text);
-  ElMessage.success('已复制到剪贴板');
-}
-
-function openAppealForm(row: null | Record<string, any>) {
-  if (!row) return;
-  markAppealed(row.id, true);
-  window.open(buildGoogleAppealUrl(row.email || row.name, 'login'), '_blank', 'noopener,noreferrer');
-}
-
-function buildGoogleAppealUrl(email?: string, mode: 'authuser' | 'login' = 'login'): string {
-  const formUrl = 'https://support.google.com/accounts/contact/suspended';
-  if (!email) return formUrl;
-  if (mode === 'authuser') {
-    return `${formUrl}?authuser=${encodeURIComponent(email)}`;
-  }
-  return `https://accounts.google.com/AccountChooser?Email=${encodeURIComponent(email)}&continue=${encodeURIComponent(formUrl)}`;
-}
-
-async function handleBatchDelete() {
-  if (!selectedRows.value.length) return;
-  try {
-    await ElMessageBox.confirm(
-      `确认批量删除已选中的 ${selectedRows.value.length} 个账号？删除后不可恢复。`,
-      '批量删除确认',
-      { type: 'warning' },
-    );
-  } catch {
-    return;
-  }
-  await runBatchAction('批量删除', (ids) => uploaderApi.batchDeleteAccounts({ ids }));
-}
-
-async function toggleStatus(row: Record<string, any>) {
-  const nextStatus = row.status === 'ready' ? 'paused' : 'ready';
-  await uploaderApi.patchAccountStatus(row.id, {
-    status: nextStatus,
-    revision: row.revision ?? 0,
-  });
-  ElMessage.success(`账号状态已切换为：${formatAccountStatus(nextStatus)}`);
-  await loadAccounts();
-}
-
-async function refreshAuth(row: Record<string, any>) {
-  await uploaderApi.refreshAccountAuth(row.id, { revision: row.revision ?? 0 });
-  ElMessage.success('认证已刷新');
-  await loadAccounts();
-}
-
-async function probeQuota(row: Record<string, any>) {
-  await uploaderApi.probeAccountQuota(row.id);
-  ElMessage.success('配额探测已触发');
-  await loadAccounts();
-}
-
-async function deleteAccount(row: Record<string, any>) {
-  try {
-    await ElMessageBox.confirm(`确认删除账号「${row.name || row.email || row.id}」？`, '删除确认', {
-      type: 'warning',
-    });
-  } catch {
-    return;
-  }
-  await uploaderApi.deleteAccount(row.id, { revision: row.revision ?? 0 });
-  ElMessage.success('账号已删除');
-  await loadAccounts();
-}
-
-function openModelDetail(row: Record<string, any>) {
-  modelDetailRow.value = row;
-  modelDetailVisible.value = true;
-}
-
-function normalizeModelEntry(modelName: string, raw: Record<string, any>): NormalizedModelQuota {
-  const cooldownUntil = raw.cooldown_until || raw.reset_at || raw.retry_after_at || raw.cooldown_at;
-  const remainingPct = raw.remaining_pct ?? raw.remaining_percent ?? raw.quota_pct;
-  const remainingNum = raw.remaining ?? raw.quota_remaining;
-  const limitNum = raw.limit ?? raw.quota_limit;
-  const exhausted = Boolean(raw.exhausted || raw.is_exhausted || remainingPct === 0 || remainingNum === 0);
-  const cooling = Boolean(raw.cooling || raw.in_cooldown || raw.cooldown || cooldownUntil);
-
-  let statusLabel = '可用';
-  let statusType: NormalizedModelQuota['statusType'] = 'success';
-  if (exhausted) {
-    statusLabel = '配额耗尽';
-    statusType = 'danger';
-  } else if (cooling) {
-    statusLabel = '冷却中';
-    statusType = 'warning';
-  } else if (raw.available === false || raw.disabled === true) {
-    statusLabel = '不可用';
-    statusType = 'info';
-  }
-
-  let remainingText = '-';
-  if (typeof remainingPct === 'number') {
-    remainingText = `${remainingPct}%`;
-  } else if (remainingNum !== undefined && limitNum !== undefined) {
-    remainingText = `${remainingNum} / ${limitNum}`;
-  } else if (remainingNum !== undefined) {
-    remainingText = String(remainingNum);
-  }
-
-  let cooldownText = '无冷却';
-  if (cooldownUntil) {
-    cooldownText = formatTimeText(String(cooldownUntil));
-  } else if (typeof raw.cooldown_seconds === 'number' && raw.cooldown_seconds > 0) {
-    cooldownText = `${raw.cooldown_seconds} 秒`;
-  } else if (raw.cooldown_reason) {
-    cooldownText = String(raw.cooldown_reason);
-  }
-
-  const rpmParts: string[] = [];
-  if (raw.rpm !== undefined) rpmParts.push(`RPM ${raw.rpm}`);
-  if (raw.tpm !== undefined) rpmParts.push(`TPM ${raw.tpm}`);
-
+function normalizeModelEntry(name: string, raw: Row) {
+  const remaining = numeric(raw.remaining ?? raw.quota_remaining);
+  const limitValue = numeric(raw.limit ?? raw.quota_limit);
+  const percent =
+    numeric(raw.remaining_pct ?? raw.remaining_percent ?? raw.quota_pct) ??
+    (remaining != null && limitValue != null && limitValue > 0
+      ? Math.round((remaining / limitValue) * 100)
+      : null);
+  const until = raw.cooldown_until || raw.retry_after_at || raw.cooldown_at;
+  const seconds = numeric(raw.cooldown_seconds) ?? 0;
+  const cooling =
+    raw.cooling ||
+    raw.in_cooldown ||
+    raw.cooldown ||
+    seconds > 0 ||
+    (until && Date.parse(until) > Date.now());
+  const exhausted = raw.exhausted || raw.is_exhausted || percent === 0 || remaining === 0;
+  const disabled = raw.available === false || raw.disabled === true;
+  const rate = [
+    numeric(raw.rpm) == null ? '' : numeric(raw.rpm) + ' RPM',
+    numeric(raw.tpm) == null ? '' : numeric(raw.tpm) + ' TPM',
+  ];
+  const time = until ? dateText(until) : raw.reset_at ? dateText(raw.reset_at) : '';
   return {
-    model: modelName,
-    statusLabel,
-    statusType,
-    remainingText,
-    cooldownText,
-    rpmText: rpmParts.join(' / ') || '-',
+    name: safe(name),
+    rate: rate.filter(Boolean).join(' · ') || '—',
+    percent,
+    remainingText: percent != null ? percent + '%' : (remaining ?? '—'),
+    label: exhausted ? '配额耗尽' : cooling ? '冷却中' : disabled ? '不可用' : '可用',
+    tone: exhausted ? 'bad' : cooling ? 'accent' : disabled ? 'neutral' : 'ok',
+    time,
+    when: until
+      ? time.slice(11, 16) + ' 恢复'
+      : seconds > 0
+        ? seconds + ' 秒'
+        : raw.reset_at
+          ? time.slice(11, 16) + ' 重置'
+          : safe(raw.cooldown_reason) || '—',
   };
 }
 
-const normalizedModelRows = computed<NormalizedModelQuota[]>(() => {
-  const row = modelDetailRow.value;
+const normalizedModelRows = computed(() => {
+  const row = detail.value;
   if (!row) return [];
 
   const source =
@@ -818,679 +731,1163 @@ const normalizedModelRows = computed<NormalizedModelQuota[]>(() => {
   return [];
 });
 
-onMounted(() => {
-  syncStatusFromRoute();
-  void loadAccounts();
-});
-
-onActivated(() => {
-  syncStatusFromRoute();
-  if (viewMode.value === 'archived') {
-    void loadArchivedAccounts();
-  } else {
-    void loadAccounts();
+const primary: Record<string, Action> = {
+  ready: { key: 'pause', label: '暂停' },
+  paused: { key: 'resume', label: '启用' },
+  needs_auth: { key: 'auth', label: '重新授权' },
+  banned: { key: 'appeal', label: '申诉' },
+};
+const batchActions: Action[] = [
+  { key: 'resume', label: '恢复调度' },
+  { key: 'pause', label: '暂停调度' },
+  { key: 'auth', label: '重新授权' },
+  { key: 'probe', label: '测配额' },
+  { key: 'proxy', label: '换代理' },
+  { key: 'archive', label: '归档' },
+  { key: 'delete', label: '删除', danger: true },
+];
+function menu(row: Row, inside = false): Action[] {
+  const banned = row.status === 'banned';
+  return [
+    { key: 'probe', label: '测配额' },
+    { key: 'proxy', label: '换代理' },
+    { key: 'detail', label: '查看明细', disabled: inside },
+    ...(banned ? [{ key: 'resume', label: '启用' }] : []),
+    { key: 'archive', label: banned ? '归档（建议）' : '归档' },
+    { key: 'delete', label: '删除', danger: true },
+  ];
+}
+const confirms: Record<string, { label: string; description: string }> = {
+  delete: {
+    label: '删除',
+    description: '删除后无法恢复。若只想释放号池容量并保留历史计费记录，请改用归档。',
+  },
+  archive: {
+    label: '归档',
+    description: '账号将移入只读的已归档列表，不再占用号池容量，历史计费记录仍保留。',
+  },
+  pause: {
+    label: '暂停调度',
+    description: '暂停后，这些账号将不再接收新请求。需要时可重新启用。',
+  },
+};
+const confirmation = computed(() => confirms[dialog.value]);
+const cancelButton = ref<InstanceType<typeof ElButton>>();
+let drawerTrigger: HTMLElement | null = null;
+let dialogTrigger: HTMLElement | null = null;
+let menuTrigger: HTMLElement | undefined;
+function rememberMenu(event: Event) {
+  const el = (event.target as HTMLElement).closest<HTMLElement>('button');
+  menuTrigger = el?.closest('.el-dropdown') ? el : undefined;
+}
+function returnFocus(element: HTMLElement | null) {
+  if (active.value && element?.isConnected) element.focus({ preventScroll: true });
+}
+function proxyEscape(event: KeyboardEvent) {
+  if ((event.target as HTMLElement).getAttribute('aria-expanded') !== 'false') return;
+  event.stopPropagation();
+  if (!saving.value) dialog.value = '';
+}
+function openDetails(row: Row, trigger?: HTMLElement) {
+  if (archived.value || busy.value) return;
+  drawerTrigger = trigger ?? (document.activeElement as HTMLElement);
+  detailId.value = String(row.id);
+  drawer.value = true;
+}
+function rowClick(row: Row, column: null | Row, event: MouseEvent) {
+  if (!column || column.type === 'selection' || column.label === '操作') return;
+  openDetails(
+    row,
+    (event.target as HTMLElement).closest('tr')?.querySelector('.account-name') as HTMLElement,
+  );
+}
+function command(key: string, row?: Row) {
+  if (busy.value || archived.value || !active.value || !scope.value) return;
+  const list = row ? [row] : [...selection.value];
+  if (
+    !list.length ||
+    list.some((item) => !items.value.includes(item) || item.id == null || item.id === '')
+  )
+    return;
+  // 菜单项传送到 body 并在选择后隐藏，焦点应回到打开它的按钮。
+  const fromMenu = row && (key === 'detail' || key === 'archive' || key === 'delete' ||
+    (key === 'proxy' && !document.activeElement?.closest('.details')));
+  const trigger = (fromMenu && menuTrigger) || (document.activeElement as HTMLElement);
+  menuTrigger = undefined;
+  if (key === 'detail' && row) {
+    openDetails(row, trigger);
+    return;
   }
-});
+  targets.value = list;
+  batch.value = !row;
+  dialogTrigger = trigger;
+  if (key === 'proxy') {
+    proxyId.value = '';
+    if (!proxyLoading.value) void loadProxies();
+  } else if (key === 'appeal' && row) {
+    marked.value = isAppealed(row.id);
+    appealNote.value = notes.get(String(row.id)) ?? '';
+  } else if (!confirms[key]) {
+    void execute(key);
+    return;
+  }
+  dialog.value = key;
+}
+function buildGoogleAppealUrl(email?: string, mode: 'authuser' | 'login' = 'login'): string {
+  const formUrl = 'https://support.google.com/accounts/contact/suspended';
+  if (!email) return formUrl;
+  if (mode === 'authuser') {
+    return `${formUrl}?authuser=${encodeURIComponent(email)}`;
+  }
+  return `https://accounts.google.com/AccountChooser?Email=${encodeURIComponent(email)}&continue=${encodeURIComponent(formUrl)}`;
+}
+
+const appealEmail = computed(() => safe(target.value?.email || target.value?.name));
+const appealLink = computed(() => buildGoogleAppealUrl(appealEmail.value));
+async function copy(text: string) {
+  try {
+    await navigator.clipboard.writeText(text);
+    ElMessage.success('已复制到剪贴板');
+  } catch {
+    ElMessage.warning('无法访问剪贴板，请手动复制');
+  }
+}
+function saveAppeal() {
+  if (dialog.value !== 'appeal' || !target.value || !active.value || archived.value) return;
+  const id = String(target.value.id);
+  const next = new Set(loadAppealedIds());
+  if (marked.value) next.add(id);
+  else next.delete(id);
+  try {
+    localStorage.setItem(APPEALED_STORAGE_KEY, JSON.stringify([...next]));
+    appealedAccountIds.value = [...next];
+    notes.set(id, appealNote.value);
+    dialog.value = '';
+    ElMessage.success('申诉记录已更新');
+  } catch {
+    ElMessage.error('本地存储不可用，未保存申诉记录');
+  }
+}
+
+async function runControlledFrontendBatch<T>(
+  list: T[],
+  concurrency: number,
+  worker: (item: T) => Promise<void>,
+): Promise<{
+  errors: Array<{ error: string }>;
+  failed: number;
+  succeeded: number;
+}> {
+  let index = 0;
+  let succeeded = 0;
+  let failed = 0;
+  const errors: Array<{ error: string }> = [];
+
+  async function next() {
+    while (index < list.length) {
+      const current = list[index++];
+      if (current === undefined) continue;
+      try {
+        await worker(current);
+        succeeded += 1;
+      } catch (err) {
+        failed += 1;
+        errors.push({
+          error: err instanceof Error ? safe(err.message) : '执行失败',
+        });
+      }
+    }
+  }
+
+  await Promise.all(Array.from({ length: Math.min(concurrency, list.length) }, () => next()));
+  return { errors, failed, succeeded };
+}
+
+async function write(key: string, list: Row[], identity: string): Promise<Row> {
+  const versioned = list.map((row) => ({
+    id: String(row.id),
+    revision: row.revision ?? 0,
+  }));
+  const { id, revision } = versioned[0]!;
+  // 原客户端声明 ids，Nest 批量处理器另从 items 读取逐项版本。
+  const payload = { ids: list.map((row) => row.id), items: versioned };
+  switch (key) {
+    case 'pause':
+    case 'resume': {
+      const next = key === 'pause' ? 'paused' : 'ready';
+      if (batch.value)
+        return uploaderApi.batchUpdateAccountStatus({
+          ...payload,
+          status: next,
+        });
+      await uploaderApi.patchAccountStatus(id, { status: next, revision });
+      break;
+    }
+    case 'auth': {
+      if (batch.value) return uploaderApi.batchRefreshAccountAuth(payload);
+      await uploaderApi.refreshAccountAuth(id, { revision });
+      break;
+    }
+    case 'archive': {
+      return uploaderApi.bulkArchiveAccounts(versioned);
+    }
+    case 'delete': {
+      if (batch.value) return uploaderApi.batchDeleteAccounts(payload);
+      await uploaderApi.deleteAccount(id, { revision });
+      break;
+    }
+    case 'probe':
+    case 'proxy': {
+      const node = proxies.value.get(proxyId.value);
+      if (key === 'proxy' && !node) throw new Error('请重新选择代理节点');
+      return runControlledFrontendBatch(versioned, 5, async (item) => {
+        if (scope.value !== identity) throw new Error('身份已切换，已跳过');
+        if (key === 'probe') await uploaderApi.probeAccountQuota(item.id);
+        else if (node)
+          await uploaderApi.assignAccountProxy(item.id, {
+            proxy_id: node.id,
+            proxy_revision: node.revision,
+            revision: item.revision,
+          });
+      });
+    }
+    default:
+      throw new Error('未知操作');
+  }
+  return { succeeded: 1, failed: 0 };
+}
+async function execute(key: string) {
+  const list = [...targets.value];
+  const identity = scope.value;
+  if (!identity || !list.length || busy.value || archived.value || !active.value) return;
+  saving.value = true;
+  const label = batchActions.find((a) => a.key === key)?.label ?? '操作';
+  try {
+    const result = await write(key, list, identity);
+    if (scope.value !== identity) return;
+    const failures: Row[] =
+      result?.results?.filter((r: Row) => r.ok === false) ?? result?.errors ?? [];
+    const failed = numeric(result?.failed) ?? failures.length;
+    const succeeded = numeric(result?.succeeded) ?? list.length - failed;
+    const message = safe(failures[0]?.error);
+    if (failed)
+      ElMessage.warning(
+        label +
+          '完成，成功 ' +
+          succeeded +
+          ' 个，失败 ' +
+          failed +
+          ' 个' +
+          (message ? '（' + message + '）' : ''),
+      );
+    else ElMessage.success(label + '成功，共 ' + succeeded + ' 个账号');
+  } catch (e) {
+    if (scope.value === identity)
+      ElMessage.error(label + '失败，' + (e instanceof Error ? safe(e.message) : '请核对最新状态'));
+  } finally {
+    if (scope.value === identity) {
+      dialog.value = '';
+      clearSelection();
+      // 冲突和部分失败同样回读，不能以本地推测替代服务端状态。
+      void badge.invalidate();
+      await refreshPage();
+    }
+    saving.value = false;
+  }
+}
 </script>
 
 <template>
   <Page>
-    <div class="sp-workbench-page">
-      <!-- AGY 风格 Page Header -->
-      <div class="sp-page-header">
-        <div>
-          <h1 class="sp-page-title">账号池</h1>
-          <p class="sp-page-subtitle">在池账号的状态、实时配额与每日跑量；需要时可重新授权或更换代理。</p>
-        </div>
-        <div class="flex flex-wrap items-center gap-2">
-          <ElButton @click="goUploader">批量上号</ElButton>
-          <ElButton type="primary" @click="goUploader">录入账号</ElButton>
-        </div>
-      </div>
-
-      <!-- 5 列联动 KPI 概览卡片 -->
-      <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
-        <div
-          :class="{ 'is-active': viewMode === 'active' && query.status === '' }"
-          class="sp-kpi-card is-clickable"
-          @click="
-            viewMode = 'active';
-            selectStatusCapsule('');
-          "
-        >
-          <div class="text-xs text-muted-foreground">在池总账号</div>
-          <div class="mt-2 flex items-baseline gap-1">
-            <span class="font-mono-tabular text-2xl font-semibold tracking-tight text-foreground">
-              {{ kpiSummary.totalCount }}
-            </span>
-            <span class="text-xs text-muted-foreground">个</span>
-          </div>
-          <div class="mt-1.5 text-xs text-muted-foreground">当前平台全部有效在池</div>
-        </div>
-
-        <div
-          :class="{ 'is-active': viewMode === 'active' && query.status === 'ready' }"
-          class="sp-kpi-card is-clickable"
-          @click="
-            viewMode = 'active';
-            selectStatusCapsule('ready');
-          "
-        >
-          <div class="text-xs text-muted-foreground">正常在跑</div>
-          <div class="mt-2 flex items-baseline gap-1">
-            <span class="sp-text-green font-mono-tabular text-2xl font-semibold tracking-tight">
-              {{ kpiSummary.readyCount }}
-            </span>
-            <span class="text-xs text-muted-foreground">个</span>
-          </div>
-          <div class="mt-1.5 text-xs tabular-nums text-muted-foreground">
-            占在池 {{ kpiSummary.readyPct }}%
-          </div>
-        </div>
-
-        <div
-          :class="{ 'is-active': viewMode === 'active' && (query.status === 'needs_auth' || query.status === 'banned') }"
-          class="sp-kpi-card is-clickable"
-          @click="
-            viewMode = 'active';
-            selectStatusCapsule(kpiSummary.needsAuthCount > 0 ? 'needs_auth' : 'banned');
-          "
-        >
-          <div class="text-xs text-muted-foreground">需重授权 / 已封禁</div>
-          <div class="mt-2 flex items-baseline gap-1 font-mono-tabular text-2xl font-semibold tracking-tight">
-            <span class="sp-text-yellow">{{ kpiSummary.needsAuthCount }}</span>
-            <span class="text-muted-foreground/50">/</span>
-            <span class="sp-text-red">{{ kpiSummary.bannedCount }}</span>
-          </div>
-          <div class="mt-1.5 text-xs text-muted-foreground">点击快速筛选异常账号</div>
-        </div>
-
-        <div class="sp-kpi-card">
-          <div class="text-xs text-muted-foreground">今日跑量（本页）</div>
-          <div class="mt-2 font-mono-tabular text-2xl font-semibold tracking-tight text-foreground">
-            ${{ kpiSummary.pageTodayRevenue.toFixed(2) }}
-          </div>
-          <div class="mt-1.5 text-xs text-muted-foreground">实时收益汇总</div>
-        </div>
-
-        <div class="sp-kpi-card">
-          <div class="text-xs text-muted-foreground">累计收益（本页）</div>
-          <div class="mt-2 font-mono-tabular text-2xl font-semibold tracking-tight text-foreground">
-            ${{ kpiSummary.pageTotalRevenue.toFixed(2) }}
-          </div>
-          <div class="mt-1.5 text-xs text-muted-foreground">当前列表账号累计</div>
-        </div>
-      </div>
-
-      <!-- 分段子标签：在池账号 / 已归档账号 -->
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <ElRadioGroup v-model="viewMode" @change="handleViewModeChange">
-          <ElRadioButton value="active">在池账号</ElRadioButton>
-          <ElRadioButton value="archived">已归档账号（只读）</ElRadioButton>
-        </ElRadioGroup>
-        <span v-if="viewMode === 'archived'" class="font-mono-tabular text-xs text-muted-foreground">
-          共 {{ archivedTotal }} 个已归档账号
-        </span>
-      </div>
-
-      <template v-if="viewMode === 'active'">
-      <!-- 状态计数胶囊快捷筛选 -->
-      <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <div class="flex flex-wrap items-center gap-2">
-          <button
-            v-for="item in STATUS_CAPSULES"
-            :key="item.value || 'all'"
-            class="sp-filter-pill inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors"
-            :class="[
-              query.status === item.value
-                ? 'is-active'
-                : 'border-border bg-transparent text-muted-foreground hover:border-foreground/30 hover:text-foreground',
-            ]"
-            type="button"
-            @click="selectStatusCapsule(item.value)"
-          >
-            <span>{{ item.label }}</span>
-            <ElTag
-              v-if="statusCounts[item.value] !== null && statusCounts[item.value] !== undefined"
-              :type="item.tagType"
-              effect="plain"
-              round
-            >
-              {{ statusCounts[item.value] }}
-            </ElTag>
-          </button>
-        </div>
-
-        <ElSpace>
-          <ElPopover placement="bottom-end" trigger="click" :width="220">
-            <template #reference>
-              <ElButton>显示列 ({{ visibleColumns.length }}/{{ COLUMN_OPTIONS.length }})</ElButton>
+    <div class="sp-workbench-page accounts">
+      <SpPageHead
+        title="账号池"
+        :loading="loading"
+        :updated-at="loading && !items.length ? null : updatedAt"
+        :stale="!!error"
+      >
+        <template #titleExtra>
+          <p class="sp-page-desc">查看账号状态、实时配额与收益，处理授权异常和封禁账号。</p>
+          <div class="summary">
+            <ElSkeletonItem v-if="loading && !items.length" variant="text" style="width: 280px" />
+            <template v-else v-for="(metric, i) in metrics" :key="metric.label">
+              <span v-if="i === 1 && !archived" class="sp-filterbar__sep"></span>
+              <span :title="metric.tip">
+                {{ metric.label }}
+                <b>{{ metric.value }}</b>
+              </span>
             </template>
-            <div class="mb-2 flex items-center justify-between text-xs text-muted-foreground">
-              <span>自定义展示列</span>
-              <ElButton link type="primary" @click="resetColumns">恢复默认</ElButton>
-            </div>
-            <ElCheckboxGroup v-model="visibleColumns" class="flex flex-col gap-1.5">
-              <ElCheckbox v-for="col in COLUMN_OPTIONS" :key="col.key" :value="col.key">
-                {{ col.label }}
-              </ElCheckbox>
-            </ElCheckboxGroup>
-          </ElPopover>
-          <ElTag type="info">共 {{ total }} 个账号</ElTag>
-        </ElSpace>
-      </div>
-
-      <!-- 多维筛选条件 -->
-      <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
-        <ElSpace wrap>
+          </div>
+        </template>
+        <template v-if="!archived" #actions>
+          <ElButton type="primary" @click="router.push('/uploader')">
+            <Plus :size="14" class="mr-1" />
+            录入账号
+          </ElButton>
+        </template>
+      </SpPageHead>
+      <SpPanel flush aria-label="账号列表">
+        <SpStatusTabs
+          :model-value="status"
+          :items="tabs"
+          archive-key="archived"
+          @change="selectStatus"
+        />
+        <div v-if="archived" class="archive-note">
+          <SpNotice
+            tone="accent"
+            title="已归档账号不占用号池容量，只读。历史计费数据仍保留。"
+            :closable="false"
+          />
+        </div>
+        <SpFilterBar v-else :busy="saving" :total="loading && !items.length ? undefined : total">
           <ElInput
-            v-model="query.q"
+            v-model="search"
+            style="width: 240px"
+            aria-label="搜索名称 / 邮箱 / ID"
             clearable
             placeholder="搜索名称 / 邮箱 / ID"
-            style="width: 200px"
-            @keyup.enter="
-              query.page = 1;
-              loadAccounts();
-            "
+            @keyup.enter="applySearch"
+            @clear="applySearch"
+          >
+            <template #prefix><Search :size="14" /></template>
+          </ElInput>
+          <ElSelect
+            v-model="filter.account_type"
+            aria-label="类型"
+            style="width: 120px"
+            placeholder="全部"
+            @change="changePage(1)"
+          >
+            <template #prefix>类型</template>
+            <ElOption label="全部" value="" />
+            <ElOption label="直连" value="direct" />
+            <ElOption label="容器" value="bridge" />
+          </ElSelect>
+          <ElSelect
+            v-if="groups.length"
+            v-model="filter.group"
+            aria-label="分组"
+            style="width: 120px"
+            placeholder="全部"
+            @change="changePage(1)"
+          >
+            <template #prefix>分组</template>
+            <ElOption label="全部" value="" />
+            <ElOption v-for="group in groups" :key="group" :label="group" :value="group" />
+          </ElSelect>
+          <ElInput
+            v-else
+            v-model="groupInput"
+            aria-label="分组"
+            clearable
+            placeholder="分组名"
+            style="width: 120px"
+            @keyup.enter="applySearch"
+            @clear="applySearch"
           />
-          <ElSelect v-model="query.account_type" clearable placeholder="全部类型" style="width: 120px" @change="query.page = 1; loadAccounts()">
-            <ElOption label="全部类型" value="" />
-            <ElOption label="直连 (Direct)" value="direct" />
-            <ElOption label="容器 (Bridge)" value="bridge" />
-          </ElSelect>
-          <ElSelect v-model="query.status" clearable placeholder="全部状态" style="width: 130px">
-            <ElOption label="全部状态" value="" />
-            <ElOption label="可调度" value="ready" />
-            <ElOption label="已暂停" value="paused" />
-            <ElOption label="认证异常" value="needs_auth" />
-            <ElOption label="已封禁" value="banned" />
-          </ElSelect>
-          <ElInput v-model="query.group" clearable placeholder="分组名" style="width: 130px" />
-          <ElButton
-            :loading="loading"
-            type="primary"
-            @click="
-              query.page = 1;
-              loadAccounts();
-            "
-          >
-            查询
-          </ElButton>
-          <ElButton
-            v-if="(statusCounts.banned ?? 0) > 0 && query.status !== 'banned'"
-            plain
-            type="danger"
-            @click="selectStatusCapsule('banned')"
-          >
-            待清理封禁账号 ({{ statusCounts.banned }})
-          </ElButton>
-        </ElSpace>
-      </div>
-
-      <!-- 多选批量操作栏 -->
-      <div
-        v-if="selectedRows.length > 0"
-        class="sp-selection-bar mb-3 flex flex-wrap items-center justify-between gap-2 rounded-md px-3 py-2"
-      >
-        <span class="text-xs font-medium">
-          已选择 {{ selectedRows.length }} 个账号
-        </span>
-        <ElSpace wrap>
-          <ElButton
-            :loading="batchLoading"
-            type="success"
-            @click="handleBatchStatus('ready')"
-          >
-            批量恢复调度
-          </ElButton>
-          <ElButton
-            :loading="batchLoading"
-            type="warning"
-            @click="handleBatchStatus('paused')"
-          >
-            批量暂停调度
-          </ElButton>
-          <ElButton
-            :loading="batchLoading"
-            type="primary"
-            @click="handleBatchRefreshAuth"
-          >
-            批量刷新认证
-          </ElButton>
-          <ElButton
-            :loading="batchLoading"
-            type="primary"
-            @click="handleBatchProbeQuota"
-          >
-            批量测配额
-          </ElButton>
-          <ElButton
-            :loading="batchLoading"
-            @click="openBatchAssignProxyDialog"
-          >
-            批量换代理
-          </ElButton>
-          <ElButton
-            :loading="batchLoading"
-            type="info"
-            @click="handleBatchArchive"
-          >
-            批量归档
-          </ElButton>
-          <ElButton
-            :loading="batchLoading"
-            type="danger"
-            @click="handleBatchDelete"
-          >
-            批量删除
-          </ElButton>
-          <ElButton @click="clearSelection">取消选择</ElButton>
-        </ElSpace>
-      </div>
-
-      <ElTable
-        ref="tableRef"
-        v-loading="loading"
-        :data="items"
-        border
-        class="w-full"
-        empty-text="暂无账号数据"
-        row-key="id"
-        @selection-change="handleSelectionChange"
-      >
-        <ElTableColumn type="selection" width="46" />
-        <ElTableColumn label="账号" min-width="220" show-overflow-tooltip>
-          <template #default="{ row }">
-            <div class="flex items-center gap-1.5">
-              <span class="font-mono-tabular truncate text-[13px] font-medium text-foreground">
-                {{ row.name || row.email || row.id }}
-              </span>
-              <span
-                v-if="getTierLabel(row)"
-                class="sp-badge-indigo rounded-full px-1.5 py-0.5 text-[10px] font-medium"
-              >
-                {{ getTierLabel(row) }}
-              </span>
-            </div>
-            <div class="font-mono-tabular mt-0.5 truncate text-[11px] text-muted-foreground">
-              {{ row.email || row.id }}
-            </div>
+          <ElButton @click="applySearch">查询</ElButton>
+          <template #right>
+            <SpColumns
+              v-model="visibleColumns"
+              :options="COLUMN_OPTIONS"
+              @reset="visibleColumns = [...defaults]"
+            >
+              <template #trigger>
+                <ElButton>
+                  <span class="columns-icon"></span>
+                  显示列
+                  <span class="muted ml-1">{{ visibleColumns.length }}/6</span>
+                </ElButton>
+              </template>
+            </SpColumns>
           </template>
-        </ElTableColumn>
-        <ElTableColumn v-if="isColumnVisible('platform')" label="平台 / 类型" width="130">
-          <template #default="{ row }">
-            <div>{{ formatProviderLabel(row.provider) }}</div>
-            <ElTag class="mt-1" type="info">
-              {{ row.account_type === 'bridge' ? '容器' : '直连' }}
-            </ElTag>
-          </template>
-        </ElTableColumn>
-        <ElTableColumn label="状态" width="120">
-          <template #default="{ row }">
-            <div class="flex flex-col items-start gap-1">
-              <span :class="getStatusPillClass(row.status)" class="sp-status-pill">
-                {{ formatAccountStatus(row.status) }}
-              </span>
-              <ElTag v-if="row.status === 'banned' && isAppealed(row.id)" type="info">
-                已申诉
-              </ElTag>
-            </div>
-          </template>
-        </ElTableColumn>
-        <ElTableColumn v-if="isColumnVisible('quota')" label="实时配额 &amp; 负载" min-width="220">
-          <template #default="{ row }">
-            <div class="flex flex-col gap-1.5 py-0.5">
-              <div class="flex items-center gap-2">
-                <span class="w-7 text-[11px] text-muted-foreground">负载</span>
-                <div class="sp-mini-bar flex-1">
-                  <div
-                    :style="{ width: `${getLoadPct(row)}%` }"
-                    class="sp-mini-bar__fill sp-bar-accent"
-                  ></div>
-                </div>
-                <span class="font-mono-tabular w-9 text-right text-[11px] text-muted-foreground">
-                  {{ getLoadPct(row) }}%
-                </span>
-              </div>
-              <div v-if="getWindowPct(row, '5h') !== null" class="flex items-center gap-2">
-                <span class="w-7 text-[11px] text-muted-foreground">5h</span>
-                <div class="sp-mini-bar flex-1">
-                  <div
-                    :class="getQuotaBarColor(getWindowPct(row, '5h') ?? 0)"
-                    :style="{ width: `${getWindowPct(row, '5h') ?? 0}%` }"
-                    class="sp-mini-bar__fill"
-                  ></div>
-                </div>
-                <span class="font-mono-tabular w-9 text-right text-[11px] text-muted-foreground">
-                  {{ getWindowPct(row, '5h') }}%
-                </span>
-              </div>
-              <div v-if="getWindowPct(row, '7d') !== null" class="flex items-center gap-2">
-                <span class="w-7 text-[11px] text-muted-foreground">周限</span>
-                <div class="sp-mini-bar flex-1">
-                  <div
-                    :class="getQuotaBarColor(getWindowPct(row, '7d') ?? 0)"
-                    :style="{ width: `${getWindowPct(row, '7d') ?? 0}%` }"
-                    class="sp-mini-bar__fill"
-                  ></div>
-                </div>
-                <span class="font-mono-tabular w-9 text-right text-[11px] text-muted-foreground">
-                  {{ getWindowPct(row, '7d') }}%
-                </span>
-              </div>
-              <div class="font-mono-tabular truncate text-[11px] text-muted-foreground">
-                {{ getQuotaLabel(row) }} · 并发 {{ row.concurrency ?? '-' }}
-              </div>
-            </div>
-          </template>
-        </ElTableColumn>
-        <ElTableColumn
-          v-if="isColumnVisible('groupProxy')"
-          label="分组 &amp; 代理"
-          min-width="160"
-          show-overflow-tooltip
-        >
-          <template #default="{ row }">
-            <div class="truncate">分组：{{ Array.isArray(row.groups) ? row.groups.join(', ') || '-' : '-' }}</div>
-            <div class="truncate text-xs opacity-65">代理：{{ row.proxy_pool_id || row.proxy || '默认' }}</div>
-          </template>
-        </ElTableColumn>
-        <ElTableColumn v-if="isColumnVisible('revenue')" label="今日 / 累计收益" min-width="175" show-overflow-tooltip>
-          <template #default="{ row }">
-            <div class="truncate tabular-nums">
-              今日：{{ formatRevenueText(row.revenue?.today_revenue ?? row.revenue?.today) }}
-            </div>
-            <div class="truncate text-xs opacity-65 tabular-nums">
-              累计：{{ formatRevenueText(row.revenue?.total_revenue ?? row.revenue?.total) }}
-            </div>
-          </template>
-        </ElTableColumn>
-        <ElTableColumn
-          v-if="isColumnVisible('error')"
-          label="异常信息"
-          min-width="180"
-          show-overflow-tooltip
-        >
-          <template #default="{ row }">
-            <span v-if="getErrorText(row)" class="sp-text-red block truncate text-xs">
-              {{ getErrorText(row) }}
-            </span>
-            <span v-else class="text-xs opacity-50">-</span>
-          </template>
-        </ElTableColumn>
-        <ElTableColumn
-          v-if="isColumnVisible('updatedAt')"
-          label="更新时间"
-          min-width="160"
-          show-overflow-tooltip
-        >
-          <template #default="{ row }">
-            <span class="block truncate text-xs opacity-75">
-              {{ formatTimeText(row.updated_at || row.created_at) }}
-            </span>
-          </template>
-        </ElTableColumn>
-        <ElTableColumn fixed="right" label="操作" width="320">
-          <template #default="{ row }">
-            <div class="flex flex-wrap items-center gap-1.5">
-              <ElButton
-                v-if="row.status === 'needs_auth'"
-                type="primary"
-                @click="refreshAuth(row)"
-              >
-                重授权
-              </ElButton>
-              <ElButton
-                v-else
-                type="primary"
-                @click="toggleStatus(row)"
-              >
-                {{ row.status === 'ready' ? '暂停' : '启用' }}
-              </ElButton>
-              <ElButton @click="probeQuota(row)">测配额</ElButton>
-              <ElButton @click="openAssignProxyDialog(row)">换代理</ElButton>
-              <ElButton link @click="openModelDetail(row)">明细</ElButton>
-              <ElButton v-if="row.status === 'banned'" link type="warning" @click="openAppealDialog(row)">
-                申诉
-              </ElButton>
-              <ElButton link type="danger" @click="deleteAccount(row)">删除</ElButton>
-            </div>
-          </template>
-        </ElTableColumn>
-      </ElTable>
-
-      <div class="mt-4 flex justify-end">
-        <ElPagination
-          v-model:current-page="query.page"
-          v-model:page-size="query.limit"
-          :page-sizes="[20, 50, 100]"
-          :total="total"
-          background
-          layout="total, sizes, prev, pager, next"
-          @current-change="loadAccounts"
-          @size-change="
-            query.page = 1;
-            loadAccounts();
-          "
-        />
-      </div>
-      </template>
-
-      <!-- 已归档账号视图 -->
-      <template v-else>
-        <ElAlert
+        </SpFilterBar>
+        <SpNotice
+          v-if="error && items.length"
+          tone="warn"
+          :title="error"
+          retryable
           :closable="false"
-          class="mb-4"
-          show-icon
-          type="info"
-        >
-          <template #title>
-            历史计费汇总：共 {{ archivedSummaryDisplay.totalCount }} 个已归档账号 · 累计请求
-            {{ archivedSummaryDisplay.requestsCount }} 次 · 历史消耗金额
-            {{ formatAmount(archivedSummaryDisplay.estimatedAmount) }}
-          </template>
-        </ElAlert>
-
-        <ElTable
-          v-loading="archivedLoading"
-          :data="archivedItems"
-          border
-          class="w-full"
-          empty-text="暂无已归档账号"
-          row-key="id"
-        >
-          <ElTableColumn label="账号名称 / 邮箱" min-width="220" show-overflow-tooltip>
-            <template #default="{ row }">
-              <div class="truncate font-medium">{{ row.name || row.email || row.id }}</div>
-              <div class="truncate text-xs opacity-65">{{ row.email || row.id }}</div>
+          @retry="refreshPage()"
+        />
+        <div ref="frame" class="table-frame">
+          <ElTable
+            :key="archived ? 'history' : 'pool'"
+            ref="table"
+            :data="items"
+            row-key="id"
+            :class="{ pool: !archived }"
+            :aria-busy="loading"
+            @selection-change="selection = $event"
+            @row-click="rowClick"
+          >
+            <ElTableColumn
+              v-if="!archived"
+              type="selection"
+              width="40"
+              align="center"
+              :selectable="() => !busy"
+            />
+            <ElTableColumn
+              label="账号"
+              :min-width="archived ? 250 : columnWidth(182, 0.15)"
+              show-overflow-tooltip
+            >
+              <template #default="{ row }">
+                <div :title="accountTip(row)">
+                  <div class="identity">
+                    <b v-if="archived" class="line">{{ accountName(row) }}</b>
+                    <button
+                      v-else
+                      type="button"
+                      class="account-name line"
+                      @click.stop="openDetails(row, $event.currentTarget as HTMLElement)"
+                    >
+                      {{ accountName(row) }}
+                    </button>
+                    <span v-if="archived || tier(row)" class="sp-tag sp-tag--outline">
+                      {{ archived ? formatProviderLabel(row.provider) : tier(row) }}
+                    </span>
+                  </div>
+                  <span class="line muted">{{ safe(row.email || row.id) }}</span>
+                </div>
+              </template>
+            </ElTableColumn>
+            <template v-if="!archived">
+              <ElTableColumn
+                v-if="visibleColumns.includes('platform')"
+                label="平台 / 类型"
+                min-width="108"
+                show-overflow-tooltip
+              >
+                <template #default="{ row }">
+                  {{ formatProviderLabel(row.provider) }}
+                  <span class="line muted">{{ typeText(row) }}</span>
+                </template>
+              </ElTableColumn>
+              <ElTableColumn label="状态" :min-width="columnWidth(152, 0.07)" show-overflow-tooltip>
+                <template #default="{ row }">
+                  <SpStatusTag kind="account" :value="row.status" />
+                  <span v-if="isAppealed(row.id)" class="sp-tag sp-tag--outline ml-1">已申诉</span>
+                  <span v-if="cooldown(row)" class="line cooling">{{ cooldown(row) }}</span>
+                </template>
+              </ElTableColumn>
+              <ElTableColumn
+                v-if="visibleColumns.includes('quota')"
+                label="实时配额 / 负载"
+                :min-width="columnWidth(150, 0.14)"
+                align="right"
+                show-overflow-tooltip
+              >
+                <template #default="{ row }">
+                  <div :title="quotaTip(row)">
+                    <span v-if="!windows(row).length" class="line muted">{{ overview(row) }}</span>
+                    <div v-if="windows(row).length || row.runtime" class="sp-meter-list">
+                      <template v-for="w in windows(row)" :key="w.label">
+                        <small>{{ w.label }}</small>
+                        <span class="sp-bar">
+                          <i :class="quotaTone(w.value!)" :style="{ width: `${w.value}%` }"></i>
+                        </span>
+                        <span>{{ w.value }}%</span>
+                      </template>
+                      <small>负载</small>
+                      <SpMeter :value="load(row).value" :max="load(row).max" />
+                      <span>{{ load(row).text }}</span>
+                    </div>
+                  </div>
+                </template>
+              </ElTableColumn>
+              <ElTableColumn
+                v-if="visibleColumns.includes('groupProxy')"
+                label="分组 / 代理"
+                :min-width="columnWidth(126, 0.17)"
+                show-overflow-tooltip
+              >
+                <template #default="{ row }">
+                  <div :title="`${groupText(row)} · ${proxyText(row)}`">
+                    <span class="line">
+                      <i
+                        v-if="row.groups?.length"
+                        class="sp-sw mr-1"
+                        :class="`sp-c-m${(Math.max(0, groups.indexOf(row.groups[0])) % 7) + 1}`"
+                      ></i>
+                      {{ groupText(row) }}
+                    </span>
+                    <span class="line muted">
+                      {{ proxyInfo(row).name }}
+                      <span v-if="proxyInfo(row).address" class="address">
+                        · {{ proxyInfo(row).address.split('@').pop() }}
+                      </span>
+                    </span>
+                  </div>
+                </template>
+              </ElTableColumn>
+              <ElTableColumn
+                v-if="visibleColumns.includes('revenue')"
+                label="今日 / 累计收益"
+                :min-width="columnWidth(116, 0.12)"
+                align="right"
+                show-overflow-tooltip
+              >
+                <template #default="{ row }">
+                  <ElTooltip :content="revenueTip(row)">
+                    <div class="money">
+                      <b class="line">{{ amount(revenue(row, 'today').value) }}</b>
+                      <span class="line muted">{{ amount(revenue(row, 'total').value) }}</span>
+                    </div>
+                  </ElTooltip>
+                </template>
+              </ElTableColumn>
             </template>
-          </ElTableColumn>
-          <ElTableColumn label="平台" width="130">
-            <template #default="{ row }">
-              <ElTag type="info">{{ formatProviderLabel(row.provider) }}</ElTag>
+            <ElTableColumn
+              v-if="archived || visibleColumns.includes('error')"
+              :label="archived ? '异常原因' : '异常信息'"
+              :min-width="archived ? 320 : columnWidth(112, 0.35)"
+              show-overflow-tooltip
+            >
+              <template #default="{ row }">
+                <span
+                  :class="
+                    archived || !reason(row)
+                      ? 'muted'
+                      : row.status === 'needs_auth'
+                        ? 'warn'
+                        : row.status === 'banned'
+                          ? 'sp-danger'
+                          : ''
+                  "
+                >
+                  {{ reason(row) || '—' }}
+                </span>
+              </template>
+            </ElTableColumn>
+            <template v-if="archived">
+              <ElTableColumn
+                label="历史消耗金额"
+                min-width="180"
+                align="right"
+                show-overflow-tooltip
+              >
+                <template #default="{ row }">
+                  <ElTooltip
+                    :content="`${precise(cost(row), true)} · ${requests(row) ?? '—'} 次请求`"
+                  >
+                    <div class="money">
+                      {{ amount(cost(row)) }}
+                      <span class="line muted">{{ compact(requests(row)) }} 次请求</span>
+                    </div>
+                  </ElTooltip>
+                </template>
+              </ElTableColumn>
+              <ElTableColumn label="归档时间" min-width="184" align="right" show-overflow-tooltip>
+                <template #default="{ row }">
+                  {{ dateText(row.archived_at || row.deleted_at || row.updated_at) }}
+                </template>
+              </ElTableColumn>
             </template>
-          </ElTableColumn>
-          <ElTableColumn label="归档时间" min-width="170" show-overflow-tooltip>
-            <template #default="{ row }">
-              {{ formatTimeText(row.archived_at || row.deleted_at || row.updated_at) }}
+            <template v-else>
+              <ElTableColumn
+                v-if="visibleColumns.includes('updatedAt')"
+                label="更新时间"
+                min-width="115"
+                align="right"
+                show-overflow-tooltip
+              >
+                <template #default="{ row }">
+                  <span :title="dateText(row.updated_at || row.created_at)">
+                    {{ dateText(row.updated_at || row.created_at, true) }}
+                  </span>
+                </template>
+              </ElTableColumn>
+              <ElTableColumn label="操作" fixed="right" align="right" width="118">
+                <template #default="{ row }">
+                  <div @click.stop>
+                    <SpRowActions
+                      @focusin="rememberMenu"
+                      @click.capture="rememberMenu"
+                      :primary="primary[row.status]"
+                      :class="{ reauth: row.status === 'needs_auth' }"
+                      :busy="busy"
+                      :items="menu(row)"
+                      @command="command($event, row)"
+                    />
+                  </div>
+                </template>
+              </ElTableColumn>
             </template>
-          </ElTableColumn>
-          <ElTableColumn label="请求数" width="130">
-            <template #default="{ row }">
-              {{ row.requests ?? row.total_requests ?? row.usage?.requests ?? 0 }}
+            <template #empty>
+              <div v-if="loading" class="loading-rows">
+                <div v-for="i in 10" :key="i">
+                  <ElSkeletonItem v-for="j in 6" :key="j" variant="text" />
+                </div>
+              </div>
+              <SpState v-else-if="error" mode="error" :detail="error" @retry="refreshPage()" />
+              <SpState
+                v-else
+                mode="empty"
+                :title="archived ? '暂无归档账号' : '没有符合条件的账号'"
+              >
+                <ElButton
+                  v-if="!archived && (status || filter.q || filter.group || filter.account_type)"
+                  @click="resetFilters"
+                >
+                  清除筛选
+                </ElButton>
+              </SpState>
             </template>
-          </ElTableColumn>
-          <ElTableColumn label="历史消耗金额" width="150">
-            <template #default="{ row }">
-              {{ formatAmount(row.estimated_amount ?? row.total_estimated_amount ?? row.usage?.estimated_amount) }}
-            </template>
-          </ElTableColumn>
-        </ElTable>
-
-        <div class="mt-4 flex justify-end">
-          <ElPagination
-            v-model:current-page="archivedQuery.page"
-            v-model:page-size="archivedQuery.limit"
-            :page-sizes="[20, 50, 100]"
-            :total="archivedTotal"
-            background
-            layout="total, sizes, prev, pager, next"
-            @current-change="loadArchivedAccounts"
-            @size-change="
-              archivedQuery.page = 1;
-              loadArchivedAccounts();
-            "
-          />
+          </ElTable>
         </div>
-      </template>
+        <template v-if="total" #footer>
+          <ElPagination
+            class="ml-auto"
+            size="small"
+            :disabled="busy"
+            :current-page="page"
+            :page-size="limit"
+            :page-sizes="[20, 50, 100]"
+            :total="total"
+            layout="total, sizes, prev, pager, next"
+            @current-change="changePage"
+            @size-change="changePage(1, $event)"
+          />
+        </template>
+      </SpPanel>
+      <SpBatchBar
+        v-if="!archived"
+        :count="selection.length"
+        :actions="batchActions"
+        :pending="busy"
+        @command="command($event)"
+        @clear="clearSelection"
+      />
     </div>
 
-    <ElDialog
-      v-model="proxyDialogVisible"
-      :title="
-        batchProxyTargets.length > 0
-          ? `批量更换代理（已选 ${batchProxyTargets.length} 个账号）`
-          : `更换代理 - ${proxyTargetRow?.name || proxyTargetRow?.email || proxyTargetRow?.id || ''}`
-      "
-      destroy-on-close
-      width="500px"
-    >
-      <ElForm label-width="90px">
-        <ElFormItem label="目标账号">
-          <span v-if="batchProxyTargets.length > 0" class="text-sm font-medium">
-            共 {{ batchProxyTargets.length }} 个选中账号
-          </span>
-          <span v-else class="text-sm font-medium">
-            {{ proxyTargetRow?.name || proxyTargetRow?.email || proxyTargetRow?.id || '-' }}
-          </span>
-        </ElFormItem>
-        <ElFormItem label="选择代理">
-          <ElSelect
-            v-model="selectedProxyId"
-            :loading="proxyOptionsLoading"
-            filterable
-            placeholder="请选择可用代理节点"
-            style="width: 100%"
-          >
-            <ElOption
-              v-for="item in proxyOptions"
-              :key="item.id"
-              :label="`${item.name || item.label || item.id}（${formatProxyStatus(item.status)} · ${maskProxyAddress(item.masked_address || item.address || item.url || item.endpoint)}）`"
-              :value="String(item.id)"
+    <template v-if="active && !archived">
+      <SpDrawer
+        v-if="detail"
+        v-model="drawer"
+        title="账号明细"
+        :busy="saving"
+        @closed="returnFocus(drawerTrigger)"
+      >
+        <template #header>
+          <div class="detail-title">
+            <div class="identity">
+              <h2 class="line" :title="accountName(detail)">
+                {{ accountName(detail) }}
+              </h2>
+              <SpStatusTag kind="account" :value="detail.status" />
+              <span v-if="isAppealed(detail.id)" class="sp-tag sp-tag--outline">已申诉</span>
+            </div>
+            <span class="muted line" :title="accountTip(detail)">
+              {{ safe(detail.email) }} · ID {{ safe(detail.id) }}
+            </span>
+          </div>
+          <SpRowActions
+            @focusin="rememberMenu"
+            @click.capture="rememberMenu"
+            :primary="primary[detail.status]"
+            :items="menu(detail, true)"
+            :busy="busy"
+            @command="command($event, detail)"
+          />
+        </template>
+        <div class="details">
+          <section>
+            <h3>基本信息</h3>
+            <ElDescriptions :column="2" size="small">
+              <ElDescriptionsItem label="平台 / 类型">
+                {{ formatProviderLabel(detail.provider) }} ·
+                {{ typeText(detail) }}
+              </ElDescriptionsItem>
+              <ElDescriptionsItem label="分组">
+                {{ groupText(detail) }}
+              </ElDescriptionsItem>
+              <ElDescriptionsItem label="代理" :span="2">
+                {{ proxyText(detail) }}
+                <ElButton link type="primary" :disabled="busy" @click="command('proxy', detail)">
+                  更换
+                </ElButton>
+              </ElDescriptionsItem>
+              <ElDescriptionsItem label="创建时间">
+                {{ dateText(detail.created_at) }}
+              </ElDescriptionsItem>
+              <ElDescriptionsItem label="更新时间">
+                {{ dateText(detail.updated_at || detail.created_at) }}
+              </ElDescriptionsItem>
+            </ElDescriptions>
+          </section>
+          <section>
+            <h3>
+              实时配额
+              <small class="muted">{{ quotaTip(detail) }}</small>
+            </h3>
+            <ElTable v-if="normalizedModelRows.length" :data="normalizedModelRows" class="models">
+              <ElTableColumn label="模型 / 速率" min-width="162" show-overflow-tooltip>
+                <template #default="{ row }">
+                  <span class="line" :title="row.name">{{ row.name }}</span>
+                  <span class="line muted" :title="row.rate">{{ row.rate }}</span>
+                </template>
+              </ElTableColumn>
+              <ElTableColumn label="剩余配额" align="right" width="90" show-overflow-tooltip>
+                <template #default="{ row }">
+                  {{ row.remainingText }}
+                  <span v-if="row.percent != null" class="sp-bar">
+                    <i :class="quotaTone(row.percent)" :style="{ width: `${row.percent}%` }"></i>
+                  </span>
+                </template>
+              </ElTableColumn>
+              <ElTableColumn label="可用状态" width="92" show-overflow-tooltip>
+                <template #default="{ row }">
+                  <span class="sp-tag" :class="`sp-tag--${row.tone}`">{{ row.label }}</span>
+                </template>
+              </ElTableColumn>
+              <ElTableColumn label="冷却 / 重置" width="110" align="right" show-overflow-tooltip>
+                <template #default="{ row }">
+                  <span :title="row.time">{{ row.when }}</span>
+                  <span class="line muted">— 次</span>
+                </template>
+              </ElTableColumn>
+            </ElTable>
+            <SpState v-else mode="empty" title="暂无模型配额明细" compact>
+              <ElButton :disabled="busy" @click="command('probe', detail)">测配额</ElButton>
+            </SpState>
+          </section>
+          <section>
+            <h3>收益</h3>
+            <SpMetrics
+              :items="[
+                {
+                  key: 'today',
+                  label: '今日收益',
+                  value: amount(revenue(detail, 'today').value),
+                },
+                {
+                  key: 'total',
+                  label: '累计收益',
+                  value: amount(revenue(detail, 'total').value),
+                },
+              ]"
+              :title="revenueTip(detail)"
             />
-          </ElSelect>
-        </ElFormItem>
-      </ElForm>
-      <template #footer>
-        <ElButton @click="proxyDialogVisible = false">取消</ElButton>
-        <ElButton :loading="proxySaving" type="primary" @click="submitAssignProxy">确认更换</ElButton>
-      </template>
-    </ElDialog>
-
-    <ElDialog
-      v-model="modelDetailVisible"
-      :title="`模型配额与冷却明细 - ${modelDetailRow?.name || modelDetailRow?.email || modelDetailRow?.id || ''}`"
-      destroy-on-close
-      width="720px"
-    >
-      <ElDescriptions v-if="modelDetailRow" :column="3" border class="mb-4">
-        <ElDescriptionsItem label="平台">
-          {{ formatProviderLabel(modelDetailRow.provider) }}
-        </ElDescriptionsItem>
-        <ElDescriptionsItem label="当前状态">
-          <ElTag :type="ACCOUNT_STATUS_TAG[modelDetailRow.status] || 'info'">
-            {{ formatAccountStatus(modelDetailRow.status) }}
-          </ElTag>
-        </ElDescriptionsItem>
-        <ElDescriptionsItem label="配额概览">
-          {{ getQuotaLabel(modelDetailRow) }}
-        </ElDescriptionsItem>
-      </ElDescriptions>
-
-      <ElTable v-if="normalizedModelRows.length" :data="normalizedModelRows" border class="w-full">
-        <ElTableColumn label="模型名称" min-width="180" prop="model" show-overflow-tooltip />
-        <ElTableColumn label="可用状态" width="100">
-          <template #default="{ row }">
-            <ElTag :type="row.statusType">{{ row.statusLabel }}</ElTag>
-          </template>
-        </ElTableColumn>
-        <ElTableColumn label="剩余配额" prop="remainingText" width="120" />
-        <ElTableColumn label="速率指标" prop="rpmText" show-overflow-tooltip width="140" />
-        <ElTableColumn label="冷却 / 重置时间" min-width="160" prop="cooldownText" show-overflow-tooltip />
-      </ElTable>
-
-      <ElEmpty
-        v-else
-        description="暂无模型配额或冷却明细，可点击列表中的“测配额”触发探测"
-      />
-    </ElDialog>
-
-    <!-- 解封申诉辅助弹窗 -->
-    <ElDialog
-      v-model="appealDialogVisible"
-      :title="`解封申诉辅助 - ${appealTargetRow?.email || appealTargetRow?.name || appealTargetRow?.id || ''}`"
-      destroy-on-close
-      width="560px"
-    >
-      <ElDescriptions v-if="appealTargetRow" :column="2" border class="mb-4">
-        <ElDescriptionsItem label="账号邮箱">
-          <div class="flex items-center gap-2">
-            <span>{{ appealTargetRow.email || appealTargetRow.name || '-' }}</span>
+          </section>
+          <section>
+            <h3>
+              最近异常
+              <ElButton v-if="reason(detail)" link type="primary" @click="copy(reason(detail))">
+                复制
+              </ElButton>
+            </h3>
+            <p>{{ reason(detail) || '暂无异常记录' }}</p>
             <ElButton
-              v-if="appealTargetRow.email || appealTargetRow.name"
+              v-if="reason(detail)"
               link
               type="primary"
-              @click="copyAppealText(appealTargetRow.email || appealTargetRow.name)"
+              @click="router.push({ path: '/faq', query: { q: helpQuery(detail) } })"
             >
-              复制
+              在常见问题里查找 ↗
             </ElButton>
-          </div>
-        </ElDescriptionsItem>
-        <ElDescriptionsItem label="当前申诉状态">
-          <ElTag :type="isAppealed(appealTargetRow.id) ? 'success' : 'warning'">
-            {{ isAppealed(appealTargetRow.id) ? '已登记申诉' : '未申诉' }}
-          </ElTag>
-        </ElDescriptionsItem>
-        <ElDescriptionsItem :span="2" label="异常原因">
-          <span class="sp-text-red text-xs">{{ getErrorText(appealTargetRow) || '账号已被封禁 / 停用' }}</span>
-        </ElDescriptionsItem>
-      </ElDescriptions>
-
-      <ElAlert
-        :closable="false"
-        class="mb-4"
-        show-icon
-        title="若使用指纹浏览器，建议复制下方带号链接在对应环境打开；常规浏览器可直接用切号链接打开 Google 官方申诉表单。"
-        type="info"
-      />
-
-      <ElForm label-position="top">
-        <ElFormItem label="申诉备注（本地记录，可选）">
-          <ElInput v-model="appealNote" :rows="2" maxlength="200" placeholder="记录申诉提交时间或原因" show-word-limit type="textarea" />
-        </ElFormItem>
-      </ElForm>
-
-      <template #footer>
-        <div class="flex flex-wrap justify-between gap-2">
-          <ElSpace>
-            <ElButton
-              @click="copyAppealText(buildGoogleAppealUrl(appealTargetRow?.email || appealTargetRow?.name, 'login'))"
-            >
-              复制带号申诉链接
-            </ElButton>
-            <ElButton
-              @click="
-                markAppealed(appealTargetRow?.id, !isAppealed(appealTargetRow?.id));
-              "
-            >
-              {{ isAppealed(appealTargetRow?.id) ? '取消已申诉标记' : '仅登记已申诉' }}
-            </ElButton>
-          </ElSpace>
-          <ElButton type="primary" @click="openAppealForm(appealTargetRow)">
-            携带账号前往申诉表单
-          </ElButton>
+          </section>
         </div>
-      </template>
-    </ElDialog>
+        <template #footer>
+          <ElButton :disabled="saving" @click="drawer = false">关闭</ElButton>
+        </template>
+      </SpDrawer>
+      <SpConfirm
+        :model-value="!!confirmation"
+        :title="`${confirmation?.label ?? ''} ${targets.length} 个账号？`"
+        :description="confirmation?.description ?? ''"
+        :names="targets.slice(0, 3).map((r) => safe(r.email) || accountName(r))"
+        danger
+        :busy="saving"
+        @opened="cancelButton?.$el.focus()"
+        @cancel="dialog = ''"
+        @closed="returnFocus(dialogTrigger)"
+      >
+        <template #footer>
+          <ElButton ref="cancelButton" :disabled="saving" @click="dialog = ''">取消</ElButton>
+          <ElButton
+            :type="dialog === 'delete' ? 'danger' : 'primary'"
+            :loading="saving"
+            :disabled="busy"
+            @click="execute(dialog)"
+          >
+            确认{{ confirmation?.label }}
+          </ElButton>
+        </template>
+      </SpConfirm>
+      <ElDialog
+        :model-value="dialog === 'proxy'"
+        :title="batch ? '批量更换代理' : '更换代理'"
+        width="520px"
+        class="sp-dialog"
+        top="min(96px,12vh)"
+        append-to-body
+        destroy-on-close
+        :show-close="!saving"
+        :close-on-click-modal="!saving"
+        :close-on-press-escape="!saving"
+        @close="dialog = ''"
+        @closed="returnFocus(dialogTrigger)"
+      >
+        <div class="proxy-body" @keydown.esc.capture="proxyEscape">
+          <p v-if="batch">已选 {{ targets.length }} 个账号，将统一使用所选代理节点。</p>
+          <template v-else-if="target">
+            <p>{{ accountTip(target) }}</p>
+            <p>当前代理 {{ proxyText(target) }}</p>
+          </template>
+          <label>选择代理</label>
+          <ElSelect
+            v-model="proxyId"
+            filterable
+            aria-label="选择代理"
+            placeholder="搜索节点名称或地址"
+            :loading="proxyLoading"
+            :disabled="saving"
+          >
+            <ElOption
+              v-for="node in proxies.values()"
+              :key="node.id"
+              :value="node.id"
+              :label="node.label"
+            >
+              <SpStatusTag kind="proxy" :value="node.status" />
+              {{ node.name }}
+              <span class="muted">{{ node.address }}</span>
+            </ElOption>
+          </ElSelect>
+        </div>
+        <template #footer>
+          <ElButton :disabled="saving" @click="dialog = ''">取消</ElButton>
+          <ElButton
+            type="primary"
+            :loading="saving"
+            :disabled="
+              busy ||
+              proxyLoading ||
+              !proxies.has(proxyId) ||
+              (!batch && proxyId === String(target?.proxy_pool_id ?? target?.proxy_id))
+            "
+            @click="execute('proxy')"
+          >
+            确认更换
+          </ElButton>
+        </template>
+      </ElDialog>
+      <ElDialog
+        :model-value="dialog === 'appeal'"
+        title="解封申诉辅助"
+        width="640px"
+        class="sp-dialog"
+        top="min(72px,8vh)"
+        append-to-body
+        destroy-on-close
+        @close="dialog = ''"
+        @closed="returnFocus(dialogTrigger)"
+      >
+        <div v-if="target" class="appeal">
+          <p>{{ accountName(target) }} · {{ formatAccountStatus(target.status) }}</p>
+          <SpNotice tone="warn" :title="reason(target) || '暂无异常记录'" :closable="false" />
+          <section>
+            <h3>复制信息</h3>
+            <div class="copy-line">
+              <span class="line">{{ appealEmail }}</span>
+              <ElButton link type="primary" @click="copy(appealEmail)">复制邮箱</ElButton>
+            </div>
+            <div class="copy-line">
+              <span class="line" :title="appealLink">{{ appealLink }}</span>
+              <ElButton link type="primary" @click="copy(appealLink)">复制带号链接</ElButton>
+            </div>
+          </section>
+          <section>
+            <h3>打开申诉表单</h3>
+            <p class="muted">
+              使用独立浏览器环境时，请在该账号对应的环境粘贴带号链接。也可以在新标签页打开表单，确认邮箱后再提交。
+            </p>
+            <ElButton tag="a" :href="appealLink" target="_blank" rel="noopener noreferrer">
+              打开 Google 申诉表单 ↗
+            </ElButton>
+          </section>
+          <section>
+            <h3>记录申诉状态</h3>
+            <div>
+              当前状态
+              <span class="sp-tag" :class="marked ? 'sp-tag--ok' : 'sp-tag--warn'">
+                {{ marked ? '已登记申诉' : '未申诉' }}
+              </span>
+              <ElButton link type="primary" @click="marked = !marked">
+                {{ marked ? '取消已申诉标记' : '仅登记已申诉' }}
+              </ElButton>
+            </div>
+            <label>本地备注（选填，仅本次会话可见）</label>
+            <ElInput
+              v-model="appealNote"
+              aria-label="本地备注"
+              type="textarea"
+              :rows="2"
+              maxlength="200"
+              show-word-limit
+              placeholder="记录提交时间、原因或跟进事项"
+            />
+          </section>
+        </div>
+        <template #footer>
+          <span class="muted float-left">仅保存本地记录，不会提交申诉。</span>
+          <ElButton @click="dialog = ''">取消</ElButton>
+          <ElButton type="primary" @click="saveAppeal">保存记录</ElButton>
+        </template>
+      </ElDialog>
+    </template>
   </Page>
 </template>
+
+<style scoped>
+.accounts {
+  min-width: 0;
+  font-size: 13px;
+  color: var(--sp-fg);
+}
+.accounts :deep(.sp-page-head__main > div) {
+  display: block;
+}
+.summary,
+.identity,
+.copy-line,
+.details h3 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.summary {
+  margin-top: 6px;
+  gap: 12px;
+  flex-wrap: wrap;
+  min-height: 20px;
+}
+.summary,
+.muted,
+.details small {
+  font-size: 12px;
+  color: var(--sp-muted);
+  font-weight: 400;
+}
+.summary b,
+.money,
+.sp-meter-list {
+  font-variant-numeric: tabular-nums;
+  font-family: var(--sp-font-num);
+}
+.summary b {
+  color: var(--sp-fg-2);
+  font-weight: 600;
+}
+.columns-icon {
+  height: 12px;
+  width: 14px;
+  display: inline-block;
+  border: 1px solid;
+  border-radius: 2px;
+  margin-right: 6px;
+}
+.columns-icon::before {
+  content: '';
+  display: block;
+  border-inline: 1px solid;
+  margin: auto;
+  width: 5px;
+  height: 100%;
+}
+.archive-note {
+  padding: 10px 14px;
+}
+.table-frame {
+  container-type: inline-size;
+}
+.address {
+  display: none;
+}
+@container (min-width:1580px) {
+  .address {
+    display: inline;
+  }
+}
+.accounts :deep(.el-table td.el-table__cell) {
+  height: 52px;
+}
+.accounts :deep(.el-table th.el-table__cell) {
+  height: 38px;
+}
+.accounts :deep(.el-table .cell),
+.details :deep(.el-table .cell) {
+  line-height: 18px;
+  padding-inline: 10px;
+  word-break: normal;
+}
+.accounts :deep(.pool tbody tr) {
+  cursor: pointer;
+}
+.accounts :deep(.el-table .el-table-column--selection .cell) {
+  padding: 0;
+}
+.accounts :deep(.sp-row-actions .el-button),
+.details :deep(.el-button) {
+  font-size: 12px;
+}
+.accounts :deep(.sp-row-actions .el-dropdown .el-button) {
+  width: 24px;
+  height: 24px;
+}
+.accounts :deep(.reauth > .el-button),
+.warn {
+  color: var(--sp-warn-text);
+}
+.line {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.account-name,
+.identity b {
+  font-size: 13px;
+  color: var(--sp-fg);
+  font-weight: 600;
+  cursor: pointer;
+}
+.identity b {
+  cursor: default;
+}
+.identity .sp-tag {
+  flex-shrink: 0;
+  max-width: 45%;
+  overflow: hidden;
+}
+.account-name:hover,
+.cooling {
+  color: var(--sp-accent);
+}
+.cooling {
+  font-size: 11px;
+}
+.money b {
+  font-size: 13px;
+}
+.accounts :deep(.el-table__empty-text) {
+  width: 100%;
+  line-height: 1.5;
+}
+.accounts :deep(.el-empty__image svg) {
+  fill: none;
+}
+.loading-rows :deep(.el-skeleton__item),
+.summary :deep(.el-skeleton__item) {
+  display: block;
+  height: 10px;
+  background: var(--sp-track);
+  border-radius: 3px;
+}
+.loading-rows > div {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 2fr 1fr 1fr 1fr 1fr 2fr;
+  gap: 36px;
+  padding: 0 24px;
+  height: 52px;
+  border-bottom: 1px solid var(--sp-line);
+}
+.detail-title {
+  flex: 1;
+  min-width: 0;
+}
+.detail-title h2 {
+  font-size: 15px;
+  font-weight: 600;
+}
+.details,
+.appeal,
+.proxy-body {
+  font-size: 13px;
+  color: var(--sp-fg);
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+.details section + section,
+.appeal section + section {
+  border-top: 1px solid var(--sp-line);
+  padding-top: 16px;
+  margin-top: 16px;
+}
+.details h3,
+.appeal h3 {
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 10px;
+  gap: 12px;
+}
+.details :deep(.el-descriptions__label) {
+  color: var(--sp-muted);
+}
+.details :deep(.el-descriptions__cell) {
+  font-size: 12px;
+  padding-bottom: 6px;
+}
+.details :deep(.sp-metrics) {
+  border: 1px solid var(--sp-line);
+  border-radius: var(--sp-r-panel);
+}
+.details p {
+  font-size: 12px;
+  white-space: pre-wrap;
+}
+.details .models :deep(td:first-child) {
+  font-family: var(--sp-font-mono);
+}
+.details .models :deep(.cell) {
+  padding-inline: 8px;
+}
+.appeal,
+.proxy-body,
+.appeal section {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+.appeal {
+  counter-reset: step;
+}
+.appeal section {
+  counter-increment: step;
+  padding-left: 32px;
+}
+.appeal h3 {
+  margin: 0 0 0 -32px;
+}
+.appeal h3::before {
+  content: counter(step);
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--sp-accent);
+  color: var(--sp-on-accent);
+  margin-right: 8px;
+}
+.appeal section + section {
+  margin-top: 4px;
+  padding-top: 12px;
+}
+.copy-line {
+  border: 1px solid var(--sp-line);
+  border-radius: 4px;
+  justify-content: space-between;
+  padding: 5px 10px;
+  font-size: 12px;
+}
+.appeal a {
+  align-self: flex-start;
+}
+</style>
