@@ -1,0 +1,511 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>星枢 · 代理管理</title>
+<link rel="stylesheet" href="../shared/starpivot-b.css" />
+<script src="../shared/starpivot-b.js"></script>
+<style>
+  .pg-pool { container-type: inline-size; }
+  .pg-pool .sp-table :is(td,th):not(.is-check) { padding-inline: 9px; }
+  .pg-pool .sp-table .is-actions { padding-right: 14px; }
+  .pg-pool .sp-row-actions > .sp-link:only-child:not(:disabled) { margin-right: 34px; }
+  .pg-pool .sp-row-actions > .sp-link:disabled { color: var(--sp-muted); cursor: progress; }
+  .pg-grade { margin-left: 6px; vertical-align: middle; }
+  .pg-pool .sp-table .pg-last { text-align: right; }
+  .pg-protocol { width: 138px; }
+  .pg-results .sp-parse__body { max-height: min(51vh, 442px); }
+  .pg-results .sp-table :is(td,th) { padding-inline: 6px; }
+  .pg-results .sp-table th { height: 34px; }
+  .pg-input .sp-paste__input { height: clamp(180px, 36vh, 420px); }
+  @container (max-width: 1080px) {
+    .pg-pool .sp-table :is(td,th):not(.is-check) { padding-inline: 6px; }
+    .pg-pool .sp-table .is-actions { padding-right: 10px; }
+    .pg-pool .pg-mask { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="sp-review"></div>
+<div class="sp-viewport sp-viewport--sticky">
+<div class="sp-stage">
+<div class="sp-app" data-nav="proxies">
+  <aside class="sp-side" aria-label="主菜单"></aside>
+  <div class="sp-main">
+    <header class="sp-topbar"></header>
+    <main class="sp-content">
+      <div class="sp-page-head">
+        <div class="sp-page-head__main">
+          <h1 class="sp-page-title">代理管理</h1>
+          <p class="sp-page-desc">查看节点状态、延迟和账号绑定情况，批量检测异常代理。</p>
+        </div>
+        <div class="sp-page-head__actions">
+          <span class="sp-updated">16:42 更新</span>
+          <button class="sp-btn" id="refresh"><svg class="sp-ic"><use href="#i-refresh-cw"/></svg>刷新</button>
+          <button class="sp-btn sp-btn--primary" data-import><svg class="sp-ic"><use href="#i-file-up"/></svg>导入代理</button>
+        </div>
+      </div>
+      <div class="sp-metrics" id="metrics"></div>
+      <section class="sp-panel pg-pool" aria-label="代理节点">
+        <div class="sp-status-tabs" aria-label="节点状态" role="group" data-sp-static></div>
+        <div class="sp-filterbar">
+          <label class="sp-search"><svg class="sp-ic"><use href="#i-search"/></svg>
+            <input class="sp-input" type="search" id="search" placeholder="搜索名称 / 地址" aria-label="搜索名称或地址">
+          </label>
+          <div id="protocol"></div>
+          <div class="sp-filterbar__right"><span class="sp-filterbar__count" id="count"></span></div>
+        </div>
+        <div class="sp-table-wrap">
+          <table class="sp-table" id="pool" aria-label="代理列表">
+            <colgroup>
+              <col style="width:36px"><col style="width:12%"><col style="width:8.6%"><col style="width:10%">
+              <col><col style="width:7.2%"><col style="width:8.5%"><col style="width:7.5%">
+              <col style="width:9%"><col style="width:8.7%"><col style="width:102px">
+            </colgroup>
+            <thead></thead><tbody></tbody>
+          </table>
+        </div>
+        <div class="sp-panel__foot" id="foot"></div>
+      </section>
+      <div class="sp-batchbar-dock" data-sp-batch="pool" hidden>
+        <div class="sp-batchbar">
+          <span class="sp-batchbar__count">已选 <b data-sp-batch-count>0</b> 项</span>
+          <button class="sp-link sp-link--muted" data-sp-batch-clear>取消选择</button>
+          <span class="sp-batchbar__sep"></span>
+          <button class="sp-btn sp-btn--sm" id="batch"><svg class="sp-ic"><use href="#i-activity"/></svg>批量质检</button>
+          <span class="sp-batchbar__sep"></span>
+          <button class="sp-btn sp-btn--sm sp-btn--danger-plain" id="remove"><svg class="sp-ic"><use href="#i-trash-2"/></svg>批量删除</button>
+          <span class="sp-batchbar__hint" id="restricted" hidden>仅可删除自建节点</span>
+        </div>
+      </div>
+    </main>
+  </div>
+  <div class="sp-overlay sp-overlay--drawer" id="import" hidden>
+    <section class="sp-drawer" role="dialog" aria-modal="true" aria-labelledby="import-title">
+      <div class="sp-drawer__head">
+        <div class="sp-drawer__titles">
+          <div class="sp-drawer__title" id="import-title">导入代理</div>
+          <div class="sp-drawer__desc">先检查连通性和质量评分，确认后再加入代理池。</div>
+        </div>
+        <button class="sp-icon-btn" data-sp-close aria-label="关闭"><svg class="sp-ic"><use href="#i-x"/></svg></button>
+      </div>
+      <div class="sp-drawer__body">
+        <div class="sp-steps"></div>
+        <div class="sp-stack-v pg-input" id="input">
+          <div class="sp-field">
+            <span class="sp-field__label">默认协议</span>
+            <div class="sp-row"><div id="default-protocol"></div><span class="sp-field__help">仅用于未指定协议的地址</span></div>
+          </div>
+          <div class="sp-paste">
+            <div class="sp-paste__head"><span class="sp-paste__label">代理列表</span>每行一条
+              <span class="sp-paste__count"><span>已识别 <b id="lines">0</b> 条</span></span>
+            </div>
+            <textarea class="sp-paste__input" aria-label="代理列表" spellcheck="false" autocomplete="off" placeholder="粘贴代理地址，例如 203.0.113.21:1080"></textarea>
+            <div class="sp-paste__foot"><svg class="sp-ic"><use href="#i-file-up"/></svg>拖入 .txt / .json / .jsonl 文件，或
+              <button class="sp-link" id="choose">选择文件</button>
+              <input type="file" id="files" accept=".txt,.json,.jsonl" multiple hidden>
+              <span class="sp-paste__foot-right"><button class="sp-link" id="sample">填入示例</button><button class="sp-link sp-link--muted" id="clear">清空</button></span>
+            </div>
+            <div class="sp-paste__drop"><svg class="sp-ic"><use href="#i-file-up"/></svg>松开即可追加</div>
+          </div>
+          <span class="sp-field__help">支持同时选择多个文件，内容将追加到列表末尾。设计预览仅使用示例数据，请勿填写真实凭据。</span>
+        </div>
+        <div class="sp-stack-v pg-results" id="results" hidden></div>
+        <div class="sp-stack-v sp-confirm-summary" id="confirm" hidden></div>
+      </div>
+      <div class="sp-drawer__foot">
+        <button class="sp-btn" data-sp-close>取消</button>
+        <button class="sp-btn" id="back">上一步</button>
+        <button class="sp-btn sp-btn--primary" id="next"></button>
+      </div>
+    </section>
+  </div>
+  <div class="sp-overlay" id="delete" hidden>
+    <section class="sp-dialog sp-dialog--sm sp-confirm" role="alertdialog" aria-modal="true" aria-labelledby="delete-title">
+      <div class="sp-dialog__body">
+        <span class="sp-confirm__icon"><svg class="sp-ic"><use href="#i-trash-2"/></svg></span>
+        <div class="sp-confirm__title" id="delete-title"></div>
+        <div class="sp-confirm__text" id="consequences"></div>
+        <ul class="sp-confirm__list"></ul>
+      </div>
+      <div class="sp-dialog__foot"><button class="sp-btn" data-sp-close>取消</button><button class="sp-btn sp-btn--danger" id="commit-delete"></button></div>
+    </section>
+  </div>
+</div>
+</div>
+</div>
+<script>
+(() => {
+  const $ = selector => document.querySelector(selector);
+  const icon = SP.icon;
+  const protocols = ['SOCKS5', 'HTTP', 'HTTPS', 'SOCKS5H'];
+  const labels = { all:'全部', ready:'正常', error:'异常', disabled:'已停用' };
+  const now = Date.parse('2026-12-18T16:42:00+08:00');
+  const pad = n => String(n).padStart(2,'0');
+  const time = minutes => new Date(now + (480-minutes)*60000).toISOString().slice(0,16).replace('T',' ');
+  const relative = m => !m ? '刚刚' : m<60 ? m+' 分钟前' : m<1440 ? Math.floor(m/60)+' 小时前' : Math.floor(m/1440)+' 天前';
+  const address = (id,protocol) => '***:***@'+(id%2 ? '203.0.113.' : '198.51.100.')+id+':'+
+    ({SOCKS5:1080,HTTP:8080,HTTPS:443,SOCKS5H:1080})[protocol];
+  const bound = rows => rows.reduce((sum,r)=>sum+r.accounts_count,0);
+  const canDelete = r => r.source === '自建';
+  let pool, view, query, loading, targets, step, preview, force, serial;
+
+  // 固定的评审样本，统计、筛选、分页和选择均由同一份数据计算。
+  function fixtures(role) {
+    const cities = ['东京','新加坡','洛杉矶','首尔','法兰克福','香港','大阪','西雅图','伦敦','台北','圣何塞','悉尼'];
+    const failures = [2,7,16,32,41,59,76,87,102];
+    const disabled = [5,19,35,55,68,95,118];
+    const rows = Array.from({length:120},(_,i)=>{
+      const status = failures.includes(i) ? 'error' : disabled.includes(i) ? 'disabled' : 'ready';
+      const protocol = protocols[[0,1,0,2,3,0,2,1,0,0,3][i%11]];
+      const latency = status==='disabled' ? null : status==='error' ? (i%2 ? 864+i*4 : '超时') :
+        [82,146,235,57,386,98,121,264,353,62,187,409,116,219,92,174,128][i%17];
+      const source = i%5===3 ? '系统共享' : i%5===1 && role!=='admin' ? '上级共享' : '自建';
+      return {id:i+1,name:cities[i%12]+' · '+['主线','专线','中转','备用'][i%4]+' '+pad(10-Math.floor(i/12)),
+        status,protocol,source,addr:address(i+1,protocol),latency,
+        grade:status==='disabled' ? '—' : status==='error' ? 'D' : latency<150 ? 'A' : latency<300 ? 'B' : 'C',
+        accounts_count:status==='disabled' ? 0 : [5,2,1,4,3,6,2,0,3,4,1,5][i%12],
+        checked:status==='disabled' ? 2520+i : [3,5,8,12,22,41,64,180,362,61,720][i%11]+i,
+        created_at:65+i*527};
+    });
+    const delta = 331-bound(rows);
+    rows.filter(r=>r.status==='ready' && r.accounts_count).slice(0,Math.abs(delta)).forEach(r=>r.accounts_count+=Math.sign(delta));
+    return rows;
+  }
+
+  function select(key,values,current) {
+    const size = key==='limit';
+    const label = v=>size ? v+' 条/页' : v;
+    return `<div class="sp-dropdown" data-sp-select>
+      <button class="sp-select ${size?'sp-select--sm':'pg-protocol'}" data-sp-toggle>
+        <span class="sp-select__value">${label(current)}</span>${icon('chevron-down','sp-select__caret')}</button>
+      <div class="sp-pop sp-menu ${size?'sp-pop--up':'sp-pop--start'}">
+      ${values.map(v=>`<button class="sp-menu__item ${current===v?'is-checked':''}" data-choice="${key}" data-val="${v}">
+        <span class="sp-menu__text">${label(v)}</span>${current===v?icon('check','sp-menu__check'):''}</button>`).join('')}
+      </div></div>`;
+  }
+  function summary() {
+    const counts = {all:pool.length,ready:0,error:0,disabled:0};
+    pool.forEach(r=>counts[r.status]++);
+    $('#metrics').innerHTML = [['代理总数',counts.all],['正常',counts.ready,'ok'],['异常',counts.error,'bad'],['已绑定账号',bound(pool)]]
+      .map(([name,n,tone])=>`<div class="sp-metric"><span class="sp-metric__label">${name}</span>
+        ${loading?'<span class="sp-skel sp-skel--value"></span>':`<div class="sp-metric__value ${tone?'is-'+tone:''}">${n}<small>${name==='已绑定账号'?'个账号':'个节点'}</small></div>`}</div>`).join('');
+    $('.sp-status-tabs').innerHTML = Object.entries(labels).map(([k,v])=>`<button class="sp-status-tab ${query.status===k?'is-active':''} ${k==='error'?'sp-status-tab--bad':''}"
+      aria-pressed="${query.status===k}" data-status="${k}" ${loading?'disabled':''}>${v}<span class="sp-status-tab__count">${loading?'—':counts[k]}</span></button>`).join('');
+  }
+
+  function latency(ms) {
+    if (ms===null) return '<span class="sp-text-muted">—</span>';
+    const tone = ms==='超时'||ms>800 ? 'bad' : ms<300 ? 'ok':'warn';
+    return `<span class="sp-text-${tone}">${ms==='超时'?ms:ms+' ms'}</span>`;
+  }
+  function checkbox(r) {
+    return `<label class="sp-check sp-check--bare"><input type="checkbox" data-sp-check${r?'':'-all'}
+      aria-label="${r?'选择'+r.name:'全选本页'}" ${loading||!view.length?'disabled':''}><span class="sp-check__box"></span></label>`;
+  }
+  function header(key,title,cls='') {
+    const order = key===query.sort ? query.order : 'none';
+    const arrow = order==='none'?'chevrons-up-down':order==='ascending'?'arrow-up':'arrow-down';
+    return `<th class="${cls}" aria-sort="${order}"><button class="sp-th-sort" data-sort="${key}">${title}${icon(arrow)}</button></th>`;
+  }
+  function row(r) {
+    const checked = time(r.checked);
+    const created = time(r.created_at);
+    return `<tr data-id="${r.id}">
+      <td class="is-check">${checkbox(r)}</td>
+      <td class="is-strong" title="${r.name}">${r.name}</td>
+      <td><span class="sp-tag sp-tag--neutral sp-tag--nodot">${r.protocol}</span></td>
+      <td>${SP.tag('proxy',r.status)}<span class="pg-grade sp-text-muted" title="质量等级">${r.grade}</span></td>
+      <td class="mono" title="${r.protocol.toLowerCase()}://${r.addr}"><span class="pg-mask">***:***@</span>${r.addr.split('@').pop()}</td>
+      <td class="sp-text-fg2">${r.source}</td>
+      <td class="is-num">${r.accounts_count}</td>
+      <td class="is-num">${latency(r.latency)}</td>
+      <td class="pg-last sp-text-muted" title="${checked} 北京时间">${relative(r.checked)}</td>
+      <td class="is-num sp-text-muted" title="${created} 北京时间">${created.slice(5,10)}</td>
+      <td class="is-actions"><div class="sp-row-actions">
+        ${r.busy?`<button class="sp-link" disabled>${icon('loader-circle','sp-ic--spin')}检测中</button>`:
+          `<button class="sp-link" data-check="${r.id}">检测</button>
+          ${canDelete(r)?`<div class="sp-dropdown">
+            <button class="sp-icon-btn" data-sp-toggle aria-label="更多操作">${icon('more-horizontal')}</button>
+            <div class="sp-pop sp-menu"><div class="sp-menu__label">节点操作</div><div class="sp-menu__sep"></div>
+              <button class="sp-menu__item sp-menu__item--danger" data-delete="${r.id}">${icon('trash-2')}删除</button>
+            </div></div>`:''}`}
+      </div></td></tr>`;
+  }
+  function empty() {
+    return `<tr class="sp-table__empty"><td colspan="11"><div class="sp-empty sp-empty--page">
+      <div class="sp-empty__icon">${icon(pool.length?'search':'globe')}</div>
+      <div class="sp-empty__title">${pool.length?'没有匹配的代理':'还没有代理'}</div>
+      <div class="sp-empty__desc">${pool.length?'试试其他名称、地址或协议。':'粘贴代理地址或上传文件，预检通过后即可加入代理池。'}</div>
+      <div class="sp-empty__actions">${pool.length?'<button class="sp-btn" id="reset">清空筛选</button>':'<button class="sp-btn" data-import>导入代理</button>'}</div>
+    </div></td></tr>`;
+  }
+  function render(keep=[]) {
+    const {status,q,protocol,sort,order,limit} = query;
+    const filtered = pool.filter(r=>(status==='all'||r.status===status) && (!protocol||r.protocol===protocol) &&
+      (r.name+' '+r.addr).toLowerCase().includes(q));
+    filtered.sort((a,b)=>{
+      const val = r => sort==='created_at' ? -r.created_at : r[sort];
+      const diff=typeof val(a)==='number' ? val(a)-val(b) : val(a).localeCompare(val(b),'zh-CN',{numeric:true});
+      return (order==='ascending'?1:-1)*diff;
+    });
+    const pages = Math.ceil(filtered.length/limit);
+    const page = query.page = Math.min(query.page,pages||1);
+    view = filtered.slice((page-1)*limit,page*limit);
+    summary();
+    $('#protocol').innerHTML=select('protocol',['全部协议',...protocols],protocol||'全部协议');
+    $('#count').innerHTML=`共 <b>${loading?'—':filtered.length}</b> 个节点`;
+    $('#pool thead').innerHTML=`<tr><th class="is-check">${checkbox()}</th>
+      ${header('name','名称')}${header('protocol','协议')}${header('status','状态 / 等级')}
+      <th>脱敏地址</th><th>来源</th>${header('accounts_count','绑定账号','is-num')}
+      <th class="is-num" title="低于 300 ms 为低延迟，超过 800 ms 为高延迟">延迟</th><th class="pg-last">最近检查</th>
+      ${header('created_at','创建时间','is-num')}<th class="is-actions">操作</th></tr>`;
+    $('#pool tbody').innerHTML = loading ?
+      ('<tr>'+Array.from({length:11},(_,i)=>`<td><div class="sp-skel sp-skel--text" style="width:${[80,65,90][i%3]}%"></div></td>`).join('')+'</tr>').repeat(12)
+      : view.map(row).join('')||empty();
+    $('#foot').hidden = !view.length||loading;
+    $('#foot').innerHTML=`<div class="sp-pagination"><span class="sp-pagination__total">共 <b>${filtered.length}</b> 条</span>
+      ${select('limit',[20,50,100],limit)}
+      <button class="sp-page-btn" aria-label="上一页" data-page="${page-1}" ${page===1?'disabled':''}>${icon('chevron-left')}</button>
+      ${Array.from({length:pages},(_,i)=>`<button class="sp-page-btn ${i+1===page?'is-active':''}" data-page="${i+1}">${i+1}</button>`).join('')}
+      <button class="sp-page-btn" aria-label="下一页" data-page="${page+1}" ${page===pages?'disabled':''}>${icon('chevron-right')}</button></div>`;
+    SP.check('pool',view.flatMap((r,i)=>keep.includes(r)?[i]:[]));
+    selection();
+    SP.fit();
+  }
+  function selection() {
+    const selected = view.filter((_,i)=>$('#pool tbody').rows[i]?.querySelector('input')?.checked);
+    const restricted = selected.some(r=>!canDelete(r));
+    $('#restricted').hidden=!restricted;
+    $('#remove').hidden=restricted;
+    $('#remove').previousElementSibling.hidden=restricted;
+    $('#batch').disabled=$('#remove').disabled=selected.some(r=>r.busy);
+    return selected;
+  }
+  function detect(rows) {
+    if (!rows.length||rows.some(r=>r.busy)) return;
+    const selected=selection();
+    rows.forEach(r=>r.busy=true);
+    render(selected);
+    const run=serial;
+    setTimeout(()=>{
+      if(run!==serial) return;
+      rows.forEach(r=>{
+        r.busy=false;
+        r.checked=0;
+        if(r.status!=='disabled') {
+          r.status='ready';
+          r.latency=65+(r.id*19)%168;
+          r.grade=r.latency<150?'A':'B';
+        }
+      });
+      render(selection());
+      SP.toast('success',`已完成 ${rows.length} 个节点的质量检测`);
+    },1600);
+  }
+  function confirmDelete(rows) {
+    if(!rows.length||rows.some(r=>!canDelete(r)||r.busy)) return;
+    targets=rows;
+    $('#delete-title').textContent=`删除 ${rows.length} 个代理节点？`;
+    $('#consequences').textContent=`删除后，这些节点将从代理池移除，操作不可撤销。${bound(rows)?'当前绑定了 '+bound(rows)+' 个账号，建议先更换代理，以免连接中断。':'当前没有绑定账号。'}`;
+    $('.sp-confirm__list').innerHTML=rows.slice(0,4).map(r=>`<li class="sp-cell-trunc" title="${r.name}">${r.name}　${r.addr}</li>`).join('')+
+      (rows.length>4?`<li>另有 ${rows.length-4} 个节点</li>`:'');
+    $('#commit-delete').textContent=`删除 ${rows.length} 个节点`;
+    SP.open('delete');
+  }
+  $('#commit-delete').onclick=()=>{
+    pool=pool.filter(r=>!targets.includes(r));
+    SP.close();
+    render();
+    SP.toast('success',`已删除 ${targets.length} 个节点`);
+  };
+
+  // 输入只用于本地演示。只提取协议与文档网段中的地址，不向结果表插入用户文本。
+  const input=$('.sp-paste__input');
+  function parseInput() {
+    const raw=input.value.trim();
+    let lines=raw.split(/\r?\n/).filter(v=>v.trim());
+    if(raw.startsWith('[')) {
+      try { lines=JSON.parse(raw).map(v=>JSON.stringify(v)); } catch { /* 允许继续编辑 */ }
+    }
+    return lines.map((line,i)=>{
+      const protocol=protocols.find(p=>line.toUpperCase().includes(p+'://'))||$('#default-protocol .sp-select__value').textContent;
+      const sample=line.match(/(?:203\.0\.113|198\.51\.100)\.\d{1,3}:\d{1,5}/);
+      const addr=sample?'***:***@'+sample[0]:address(131+i%110,protocol);
+      const ok=i%10!==2;
+      return {protocol,addr,ok,exit:ok?'198.51.100.'+(151+i%100):'—',
+        latency:ok?[92,163,72,387,128,244,119,315][i%8]:'超时',score:ok?97-(i*7)%19:'—'};
+    });
+  }
+  function countLines() {
+    const n=parseInput().length;
+    $('#lines').textContent=n;
+    $('#next').disabled=!n;
+  }
+  input.oninput=()=>{
+    const masked=input.value.replace(/([^\s"'/@,]+)@/g,'***:***@');
+    if(masked!==input.value) input.value=masked;
+    countLines();
+  };
+  $('#clear').onclick=()=>{input.value='';countLines();input.focus()};
+  $('#choose').onclick=()=>$('#files').click();
+  $('#files').onchange=async e=>{
+    const files=Array.from(e.target.files);
+    e.target.value='';
+    try {
+      const texts=await Promise.all(files.map(f=>f.text()));
+      input.value=[input.value,...texts].filter(Boolean).join('\n');
+      input.oninput();
+    } catch { SP.toast('error','文件读取失败，请重新选择'); }
+  };
+  function sampleText() {
+    return Array.from({length:20},(_,i)=>'socks5://'+address(131+i,'SOCKS5')).join('\n');
+  }
+  $('#sample').onclick=()=>{input.value=sampleText();countLines()};
+  function startImport(n=1,sample=false) {
+    $('#default-protocol').innerHTML=select('default',protocols,'SOCKS5');
+    input.value=sample?sampleText():'';
+    force=false;
+    preview=parseInput();
+    showStep(n);
+    SP.open('import');
+  }
+  function results(failed=false) {
+    const good=preview.filter(r=>r.ok).length;
+    $('#results').innerHTML=`<div class="sp-parse">
+      <div class="sp-parse__head">
+        <span class="sp-strong sp-text-ok">可用 ${good}</span><span class="sp-strong sp-text-bad">不可用 ${preview.length-good}</span>
+        <div class="sp-seg sp-seg--sm"><button data-results="all" class="${failed?'':'is-active'}">全部</button>
+        <button data-results="failed" class="${failed?'is-active':''}" ${good===preview.length?'disabled':''}>仅不可用</button></div>
+      </div>
+      <div class="sp-parse__body"><table class="sp-table sp-table--compact" aria-label="预检评分结果">
+      <colgroup><col><col style="width:118px"><col style="width:68px"><col style="width:48px"><col style="width:78px"></colgroup>
+      <thead><tr><th>脱敏地址</th><th>出口 IP</th><th class="is-num">延迟</th><th class="is-num">评分</th><th class="is-center">可用性</th></tr></thead>
+      <tbody>${preview.filter(r=>!failed||!r.ok).map(r=>`<tr>
+        <td class="mono" title="${r.protocol.toLowerCase()}://${r.addr}">${r.addr}</td><td class="mono" title="${r.exit}">${r.exit}</td>
+        <td class="is-num">${latency(r.latency)}</td><td class="is-num">${r.score}</td>
+        <td class="is-center"><span class="sp-tag sp-tag--${r.ok?'ok':'bad'}">${r.ok?'可用':'不可用'}</span></td>
+      </tr>`).join('')}</tbody></table></div></div>
+      <span class="sp-field__help">评分满分 100 分。下一步默认跳过不可用的节点。</span>`;
+  }
+  function confirmation() {
+    const good=preview.filter(r=>r.ok).length, bad=preview.length-good;
+    $('#confirm').innerHTML=`<div class="sp-panel"><div class="sp-panel__body sp-stack-v">
+      <div><span class="sp-metric__label">本次将导入</span><div class="sp-metric__value"><span id="quantity"></span><small>个节点</small></div></div>
+      <div class="sp-divider"></div>
+      <dl class="sp-kv"><dt>预检总数</dt><dd class="num">${preview.length}</dd>
+        <dt>可用</dt><dd><span class="sp-text-ok">${good} 个，全部导入</span></dd>
+        <dt>不可用</dt><dd><span id="skipped"></span></dd></dl>
+      </div></div>
+      ${bad?`<label class="sp-switch"><input type="checkbox" role="switch" id="force" ${force?'checked':''}><span class="sp-switch__track"></span>同时导入未通过预检的节点</label>
+      <div class="sp-alert">${icon('triangle-alert')}<div class="sp-alert__body">未通过预检的节点可能无法连接。绑定后，账号请求可能超时或失败。建议修复后重新预检。</div></div>`:''}`;
+    function update() {
+      const n=good+(force?bad:0);
+      $('#quantity').textContent=n;
+      $('#skipped').textContent=bad+' 个'+(bad?force?'，同时导入':'，已跳过':'');
+      $('#skipped').className=force?'sp-text-bad':'sp-text-muted';
+      $('#next').textContent='确认导入 '+n+' 个节点';
+      $('#next').disabled=!n;
+    }
+    if(bad) $('#force').onchange=e=>{force=e.target.checked;update()};
+    update();
+  }
+  function showStep(n) {
+    step=n;
+    $('.sp-steps').innerHTML=['粘贴或上传','预检评分','确认导入'].map((label,i)=>`<div class="sp-step is-${i+1<n?'done':i+1===n?'active':'todo'}">
+      <span class="sp-step__index">${i+1<n?icon('check'):i+1}</span><div class="sp-step__text"><span class="sp-step__title">${label}</span></div></div>`).join('');
+    ['input','results','confirm'].forEach((key,i)=>$('#'+key).hidden=i+1!==n);
+    $('#back').hidden=n===1;
+    $('#next').disabled=false;
+    $('#next').textContent=n===1?'预检评分':'下一步';
+    if(n===1) countLines();
+    if(n===2) results();
+    if(n===3) confirmation();
+    $('.sp-drawer__body').scrollTop=0;
+  }
+  $('#back').onclick=()=>showStep(step-1);
+  $('#next').onclick=()=>{
+    if(step===1) { preview=parseInput();force=false;showStep(2);return; }
+    if(step===2) { showStep(3);return; }
+    const added=preview.filter(r=>r.ok||force);
+    let id=Math.max(120,...pool.map(r=>r.id));
+    pool.unshift(...added.map(r=>({...r,id:++id,name:'导入节点 '+id,source:'自建',status:r.ok?'ready':'error',
+      grade:r.ok?'A':'D',checked:0,created_at:0,accounts_count:0})));
+    SP.close();
+    reset();
+    SP.toast('success',`已导入 ${added.length} 个节点`);
+  };
+
+  function reset(status='all') {
+    query={status,q:'',protocol:'',sort:'created_at',order:'descending',page:1,limit:20};
+    $('#search').value='';
+    loading=false;
+    render();
+  }
+  function filter(patch) {
+    Object.assign(query,{page:1},patch);
+    render();
+  }
+  $('#search').oninput=e=>filter({q:e.target.value.trim().toLowerCase()});
+  $('#search').onkeydown=e=>{ if(e.key==='Enter') filter({}) };
+  $('#refresh').onclick=()=>{
+    loading=false;
+    render();
+    SP.toast('success','代理列表已刷新');
+  };
+  $('#batch').onclick=()=>detect(selection());
+  $('#remove').onclick=()=>confirmDelete(selection());
+  SP.ready(()=>{
+    document.addEventListener('change',e=>{
+      if(e.target.closest('#pool')) selection();
+    });
+    document.addEventListener('click',e=>{
+      const button=e.target.closest('button');
+      if(!button||button.disabled) return;
+      const d=button.dataset;
+      if(button.id==='reset') reset();
+      if('import' in d) startImport();
+      if(d.results) results(d.results==='failed');
+      if(d.status) filter({status:d.status});
+      if(d.choice==='protocol') filter({protocol:d.val==='全部协议'?'':d.val});
+      if(d.choice==='limit') filter({limit:Number(d.val)});
+      if(d.page) {filter({page:Number(d.page)});$('.pg-pool').scrollIntoView({block:'start'})}
+      if(d.sort) {
+        const order=button.closest('th').getAttribute('aria-sort');
+        if(d.sort==='created_at') filter({sort:d.sort,order:order==='none'?'ascending':order});
+        else filter(order==='none'?{sort:'created_at',order:'descending'}:{sort:d.sort,order});
+      }
+      if(d.check) detect([pool.find(r=>r.id===Number(d.check))]);
+      if(d.delete) confirmDelete([pool.find(r=>r.id===Number(d.delete))]);
+    });
+  });
+  const states=[
+    ['default','默认'],['error','异常筛选'],['selected','多选'],['checking','单条检测中'],
+    ['import-1','导入 · 粘贴或上传'],['import-2','导入 · 预检评分'],['import-3','导入 · 确认导入'],
+    ['delete','删除确认'],['empty','空状态'],['loading','加载中']
+  ];
+  serial=0;
+  SP.review({
+    roles: SP.poolRoles,
+    title:'代理管理',
+    states:states.map(([id,label])=>({id,label})),
+    onChange({role,state}) {
+      serial++;
+      $('.sp-updated').textContent=state==='loading'?'正在加载…':'16:42 更新';
+      pool=state==='empty'?[]:fixtures(role);
+      if(state==='checking') pool[2].busy=true;
+      reset(state==='error'?'error':'all');
+      if(state==='loading') {loading=true;render()}
+      if(state==='selected'||state==='delete') {
+        SP.check('pool',[0,2,4]);
+        const selected=selection();
+        if(state==='delete') confirmDelete(selected);
+      }
+      if(state.startsWith('import-')) startImport(Number(state.slice(-1)),true);
+    }
+  });
+})();
+</script>
+</body>
+</html>

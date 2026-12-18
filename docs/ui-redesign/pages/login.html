@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>星枢 · 登录</title>
+<link rel="stylesheet" href="../shared/starpivot-b.css">
+<script src="../shared/starpivot-b.js"></script>
+<style>
+.pg-login { grid-template-columns: 1fr; place-items: center; padding: 64px 16px; }
+.pg-grid { position: absolute; inset: 0; pointer-events: none; color: var(--sp-line-strong); }
+.pg-theme { position: absolute; top: 20px; right: 24px; }
+.pg-card { position: relative; width: min(408px, 100%); padding: 32px; }
+.pg-brand { text-align: center; padding-bottom: 20px; }
+.pg-brand img { display: block; margin: 0 auto 12px; }
+.pg-brand p { margin-top: 6px; color: var(--sp-fg-2); }
+.pg-brand .sp-field__help { margin-top: 12px; color: var(--sp-muted); }
+.pg-card .sp-alert { margin-bottom: 20px; }
+.pg-card .sp-search { width: 100%; }
+.pg-card .sp-btn { margin-top: 6px; font-size: 13px; }
+.pg-credit { position: absolute; bottom: 20px; }
+</style>
+</head>
+<body>
+<div class="sp-review"></div>
+<div class="sp-viewport"><div class="sp-stage">
+<main class="sp-app pg-login">
+  <svg class="pg-grid" width="100%" height="100%" aria-hidden="true">
+    <pattern id="ticks" width="48" height="48" patternUnits="userSpaceOnUse" x="24" y="24">
+      <path d="M24 0V48M0 24H48" stroke="currentColor" opacity=".17"/>
+      <path d="M24 21V27M21 24H27" stroke="currentColor" opacity=".5"/>
+    </pattern>
+    <rect width="100%" height="100%" fill="url(#ticks)"/>
+  </svg>
+  <div class="pg-theme"><button class="sp-icon-btn sp-icon-btn--bordered" data-sp-theme-toggle></button></div>
+  <section class="sp-panel pg-card" aria-labelledby="brand">
+    <div class="sp-alert sp-alert--sm" role="alert" data-sp-show="gateway" hidden>
+      <svg class="sp-ic"><use href="#i-triangle-alert"/></svg>
+      <div class="sp-alert__body">上游网关暂时不可用，请稍后重新登录。</div>
+    </div>
+    <header class="pg-brand">
+      <img src="../../../apps/admin/public/logo.svg" width="48" height="48" alt="">
+      <h1 class="sp-page-title" id="brand">星枢</h1>
+      <p>全平台聚合供给与号池管理中台</p>
+      <p class="sp-field__help">管理员和供应商使用同一入口，登录后自动进入对应视图</p>
+    </header>
+    <form class="sp-form" autocomplete="off" novalidate>
+      <div class="sp-field">
+        <label class="sp-field__label" for="account">账号</label>
+        <div class="sp-search">
+          <svg class="sp-ic"><use href="#i-user-round"/></svg>
+          <input id="account" class="sp-input" placeholder="请输入管理员或供应商账号" required>
+          <button type="button" id="clear" class="sp-icon-btn sp-icon-btn--sm sp-search__clear" aria-label="清空账号" hidden>
+            <svg class="sp-ic sp-ic--sm"><use href="#i-x"/></svg>
+          </button>
+        </div>
+      </div>
+      <div class="sp-field">
+        <label class="sp-field__label" for="password">密码</label>
+        <div class="sp-search">
+          <svg class="sp-ic"><use href="#i-lock"/></svg>
+          <input class="sp-input" id="password" type="password" placeholder="请输入密码" required>
+          <button type="button" id="reveal" class="sp-icon-btn sp-icon-btn--sm sp-search__clear"></button>
+        </div>
+        <div class="sp-field__error" role="alert" id="error" hidden></div>
+        <div class="sp-field__help sp-text-warn" data-sp-show="limited" hidden>
+          连续登录失败，请在 <span class="num" id="seconds">60</span> 秒后重试。
+        </div>
+      </div>
+      <button class="sp-btn sp-btn--primary" id="submit" type="submit">登录星枢</button>
+    </form>
+  </section>
+  <footer class="pg-credit sp-field__help">© <span class="num">2026</span> 星枢</footer>
+</main>
+</div></div>
+<script>
+const form = document.querySelector('form');
+const byId = id => document.getElementById(id);
+const account = byId('account'), password = byId('password'), submit = byId('submit');
+let timer, previous;
+function reveal(show) {
+  password.type = show ? 'text' : 'password';
+  byId('reveal').innerHTML = SP.icon(show ? 'eye-off' : 'eye', 'sp-ic--sm');
+  byId('reveal').ariaLabel = show ? '隐藏密码' : '显示密码';
+}
+function error(message, fields = []) {
+  byId('error').hidden = !message;
+  byId('error').textContent = message;
+  if (fields.length) fields.at(-1).closest('.sp-field').append(byId('error'));
+  for (const field of [account, password]) {
+    field.classList.toggle('is-error', fields.includes(field));
+    field.setAttribute('aria-invalid', String(fields.includes(field)));
+    field.setAttribute('aria-describedby', fields.includes(field) ? 'error' : '');
+  }
+}
+function busy(loading, limited = false) {
+  submit.classList.toggle('is-loading', loading);
+  submit.textContent = loading ? '正在验证身份…' : '登录星枢';
+  submit.disabled = loading || limited;
+  account.disabled = password.disabled = byId('reveal').disabled = loading;
+  byId('clear').hidden = loading || !account.value;
+}
+byId('reveal').onclick = () => reveal(password.type === 'password');
+byId('clear').onclick = () => {
+  account.value = '';
+  account.focus();
+  account.dispatchEvent(new Event('input', { bubbles: true }));
+};
+form.oninput = () => { error(''); byId('clear').hidden = !account.value; };
+form.onsubmit = event => {
+  event.preventDefault();
+  if (submit.disabled) return;
+  if (!account.value.trim()) { error('请输入管理员或供应商账号', [account]); return account.focus(); }
+  if (!password.value) { error('请输入密码', [password]); return password.focus(); }
+  error('');
+  reveal(false);
+  busy(true);
+  // 只演示验证过程，不发送凭据。
+  timer = setTimeout(() => {
+    busy(false);
+    password.value = '';
+    error('账号或密码错误，请重新输入。', [account, password]);
+    password.focus();
+  }, 1200);
+};
+SP.review({
+  title: '登录',
+  states: [
+    { id: 'default', label: '默认' }, { id: 'focus', label: '聚焦' },
+    { id: 'error', label: '凭据错误' }, { id: 'loading', label: '登录中' },
+    { id: 'limited', label: '受限·需后端支持' }, { id: 'gateway', label: '网关异常' }
+  ],
+  onChange({ state, theme }) {
+    const button = document.querySelector('[data-sp-theme-toggle]');
+    button.innerHTML = SP.icon(theme === 'dark' ? 'sun' : 'moon');
+    button.title = button.ariaLabel = theme === 'dark' ? '切换为浅色' : '切换为深色';
+    if (previous !== state) {
+      clearTimeout(timer);
+      previous = state;
+      reveal(false);
+      account.value = ['error','loading','limited'].includes(state) ? 'majianwei' : '';
+      password.value = state === 'loading' ? '••••••••' : '';
+      busy(state === 'loading', state === 'limited');
+      error(state === 'error' ? '账号或密码错误，请重新输入。' : '', state === 'error' ? [account,password] : []);
+      if (state === 'limited') {
+        let remaining = 60;
+        byId('seconds').textContent = remaining;
+        function tick() {
+          byId('seconds').textContent = --remaining;
+          if (remaining) timer = setTimeout(tick, 1000);
+          else SP.setReview({ state: 'default' });
+        }
+        timer = setTimeout(tick, 1000);
+      }
+    }
+    if (state === 'focus') account.focus({ preventScroll: true });
+  }
+});
+</script>
+</body>
+</html>

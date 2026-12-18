@@ -1,0 +1,543 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>星枢 · API Key 渠道</title>
+<link rel="stylesheet" href="../shared/starpivot-b.css" />
+<script src="../shared/starpivot-b.js"></script>
+<style>
+  .sp-menu--scroll { --sp-menu-height: 245px; }
+</style>
+</head>
+<body>
+<div class="sp-review"></div>
+<div class="sp-viewport">
+<div class="sp-stage">
+<div class="sp-app" data-nav="supplyhub-newapi">
+  <aside class="sp-side" aria-label="主菜单"></aside>
+  <div class="sp-main">
+    <header class="sp-topbar"></header>
+    <main class="sp-content">
+      <div class="sp-page-head">
+        <div class="sp-page-head__main">
+          <div class="sp-row"><h1 class="sp-page-title">API Key 渠道</h1><span class="sp-tag sp-tag--outline">NewAPI</span></div>
+          <p class="sp-page-desc">检查渠道可用性与站点吞吐，处理同步任务和 API Key 资源。</p>
+        </div>
+        <div class="sp-page-head__actions">
+          <button class="sp-pill" id="connection" title="Supply Hub" aria-label="查看 Supply Hub 连接状态"></button>
+          <span class="sp-updated">16:42 更新</span>
+          <div class="sp-seg" id="hours" role="group" aria-label="时间窗">
+            <button data-value="24" aria-pressed="true" class="is-active">近 24 小时</button>
+            <button data-value="72" aria-pressed="false">近 72 小时</button>
+            <button data-value="168" aria-pressed="false">近 7 天</button>
+          </div>
+          <button class="sp-btn" id="refresh"><svg class="sp-ic"><use href="#i-refresh-cw"/></svg>刷新</button>
+        </div>
+      </div>
+      <div id="offline" class="sp-alert sp-alert--bad" hidden>
+        <svg class="sp-ic"><use href="#i-cloud-off"/></svg>
+        <div class="sp-alert__body"><strong>Supply Hub 未连接</strong>　当前显示上次更新的数据，重连后可恢复操作。</div>
+        <div class="sp-alert__actions"><button class="sp-btn sp-btn--sm" id="reconnect"><svg class="sp-ic"><use href="#i-refresh-cw"/></svg>重连</button></div>
+      </div>
+      <div class="sp-metrics" id="metrics"></div>
+      <section class="sp-panel">
+        <div id="tabs" class="sp-tabs sp-tabs--panel" role="tablist" aria-label="渠道管理"></div>
+        <div id="list" role="tabpanel"></div>
+      </section>
+    </main>
+  </div>
+
+  <div class="sp-overlay" id="stop" hidden>
+    <section class="sp-dialog sp-dialog--sm sp-confirm" role="alertdialog" aria-modal="true" aria-labelledby="stop-title">
+      <div class="sp-dialog__body">
+        <span class="sp-confirm__icon"><svg class="sp-ic"><use href="#i-triangle-alert"/></svg></span>
+        <div class="sp-confirm__title" id="stop-title">停用 1 个渠道？</div>
+        <div class="sp-confirm__text"><strong id="stop-name"></strong> 将不再接收新请求，可随时重新启用。</div>
+      </div>
+      <div class="sp-dialog__foot"><button class="sp-btn" data-sp-close>取消</button><button class="sp-btn sp-btn--danger" id="disable">确认停用</button></div>
+    </section>
+  </div>
+
+  <div class="sp-overlay" id="probe" hidden>
+    <section class="sp-dialog sp-dialog--sm" role="dialog" aria-modal="true" aria-labelledby="probe-title">
+      <div class="sp-dialog__head">
+        <div class="sp-dialog__titles"><h2 class="sp-dialog__title" id="probe-title">探测渠道</h2><div class="sp-dialog__desc" id="probe-name"></div></div>
+        <button class="sp-icon-btn" aria-label="关闭" data-sp-close><svg class="sp-ic"><use href="#i-x"/></svg></button>
+      </div>
+      <div class="sp-dialog__body">
+        <div class="sp-form">
+          <label class="sp-field"><span class="sp-field__label">测试模型</span><input id="model" class="sp-input mono" placeholder="留空使用默认模型"></label>
+          <label class="sp-field"><span class="sp-field__label">测试端点</span><input id="endpoint" class="sp-input mono" placeholder="留空使用默认端点"></label>
+          <label class="sp-check"><input id="stream" type="checkbox"><span class="sp-check__box"></span>启用流式探测</label>
+          <div id="result" role="status" hidden></div>
+        </div>
+      </div>
+      <div class="sp-dialog__foot">
+        <button class="sp-btn" data-sp-close id="dismiss">取消</button>
+        <button class="sp-btn sp-btn--primary" id="run">开始探测</button>
+      </div>
+    </section>
+  </div>
+
+  <div class="sp-overlay sp-overlay--drawer" id="create" hidden>
+    <section class="sp-drawer" role="dialog" aria-modal="true" aria-labelledby="create-title">
+      <div class="sp-drawer__head">
+        <div class="sp-drawer__titles"><h2 class="sp-drawer__title" id="create-title">新增资源</h2><div class="sp-drawer__desc">提交 API Key 和模型列表，供所选聚合站点同步。</div></div>
+        <button class="sp-icon-btn" aria-label="关闭" data-sp-close><svg class="sp-ic"><use href="#i-x"/></svg></button>
+      </div>
+      <div class="sp-drawer__body">
+        <section class="sp-section">
+          <h3 class="sp-section__title">基本信息</h3>
+          <div class="sp-form sp-form--cols-2">
+            <label class="sp-field sp-form__full"><span class="sp-field__label is-required">资源名称</span>
+              <input class="sp-input" id="name" placeholder="例如 华东推理主池" required>
+              <span class="sp-field__error" hidden>请输入资源名称</span>
+            </label>
+            <div class="sp-field">
+              <span class="sp-field__label is-required" id="protocol-label">协议</span>
+              <div class="sp-dropdown sp-dropdown--block">
+                <button class="sp-select" data-sp-toggle aria-labelledby="protocol-label product"><span class="sp-select__value" id="product"></span><svg class="sp-ic sp-select__caret"><use href="#i-chevron-down"/></svg></button>
+                <div class="sp-pop sp-menu sp-menu--scroll" id="protocols"></div>
+              </div>
+            </div>
+            <label class="sp-field"><span class="sp-field__label">渠道分组</span><input class="sp-input mono" id="group" value="default"></label>
+            <label class="sp-field sp-form__full" id="azure" hidden><span class="sp-field__label">Azure API Version</span><input class="sp-input mono" id="version" placeholder="例如 2024-02-01"></label>
+            <label class="sp-field sp-form__full"><span class="sp-field__label">备注 <small>选填</small></span><input class="sp-input" id="note" placeholder="说明用途或归属"></label>
+          </div>
+        </section>
+        <section class="sp-section">
+          <h3 class="sp-section__title">目标站点</h3>
+          <div class="sp-field">
+            <span class="sp-field__label is-required" id="site-label">聚合站点 <small>至少选择一个，可多选</small></span>
+            <div class="sp-dropdown sp-dropdown--block">
+              <button class="sp-select sp-select--multi" id="targets" data-sp-toggle aria-labelledby="site-label selected">
+                <span class="sp-select__value" id="selected"></span><svg class="sp-ic sp-select__caret"><use href="#i-chevron-down"/></svg>
+              </button>
+              <div class="sp-pop sp-pop--up sp-menu sp-menu--scroll" id="options"></div>
+            </div>
+            <span class="sp-field__error" hidden>请至少选择一个目标站点</span>
+          </div>
+        </section>
+        <section class="sp-section">
+          <h3 class="sp-section__title">凭据与模型</h3>
+          <div class="sp-form">
+            <label class="sp-field"><span class="sp-field__label is-required">API Key / Secret <small>仅供演示，请勿输入真实凭据</small></span>
+              <input type="password" autocomplete="new-password" id="secret" class="sp-input" required placeholder="输入 API Key 或 Secret">
+              <span class="sp-field__error" hidden>请输入 API Key 或 Secret</span>
+            </label>
+            <div class="sp-field">
+              <label class="sp-field__label is-required" for="token">支持的模型</label>
+              <div class="sp-select sp-select--block sp-select--multi sp-tag-input">
+                <input id="token" class="mono" placeholder="输入模型名" autocomplete="off">
+              </div>
+              <span class="sp-field__error" hidden>请至少添加一个模型</span>
+              <span class="sp-field__help">按回车添加，也可粘贴用逗号或换行分隔的多个模型名。</span>
+            </div>
+          </div>
+        </section>
+      </div>
+      <div class="sp-drawer__foot">
+        <button class="sp-btn" data-sp-close>取消</button>
+        <button class="sp-btn sp-btn--primary" id="submit">提交资源</button>
+      </div>
+    </section>
+  </div>
+</div>
+</div>
+</div>
+<script>
+(() => {
+  const $ = selector => document.querySelector(selector);
+  const icon = SP.icon;
+  const products = {
+    openai: 'OpenAI', anthropic: 'Anthropic', gemini: 'Gemini', azure: 'Azure OpenAI',
+    deepseek: 'DeepSeek', aws: 'Amazon Bedrock', vertex: 'Vertex AI', ali: '阿里云百炼',
+    volcengine: '火山引擎', minimax: 'MiniMax', mistral: 'Mistral AI', doubao: '豆包', custom: '自定义'
+  };
+  const statuses = {
+    pending: ['等待中', 'neutral', 'active'], running: ['执行中', 'accent', 'active'],
+    failed: ['失败', 'bad', 'failed'], completed: ['已完成', 'ok', 'done'], succeeded: ['成功', 'ok', 'done']
+  };
+  const windows = {24: ['近 24 小时', 846320], 72: ['近 72 小时', 2471290], 168: ['近 7 天', 5860320]};
+  const sites = [
+    ['华东 · 上海一站', 'https://sh-01.example.com', 468, 836500, 38],
+    ['华南 · 广州一站', 'https://gz-01.example.com', 302, 562300, 56],
+    ['华北 · 北京一站', 'https://bj-01.example.com', 248, 423600, 72],
+    ['亚太 · 新加坡站', 'https://singapore-inference-gateway.example.com/api/relay/asia-pacific', 155, 296500, 134],
+    ['亚太 · 东京站', 'https://tyo.example.com', 87, 139100, 95],
+    ['北美 · 西部站', 'https://us-west.example.com', 24, 42000, 208]
+  ];
+  const initialChannels = [
+    ['华东 · 通用主线', 'openai', true, 820],
+    ['华南 · 长文本推理', 'anthropic', true, '模型无访问权限'],
+    ['华北 · 多模态主线', 'gemini', true, 642],
+    ['亚太 · 企业专线', 'azure', true, 936],
+    ['华东 · 推理加速', 'deepseek', true, 518],
+    ['北美 · 长文本备用', 'aws', false, null],
+    ['亚太 · 多模态备用', 'vertex', true, 1056],
+    ['华南 · 通用主线', 'ali', true, 486],
+    ['华东 · 批量推理', 'volcengine', true, '连接超时，站点在 10 秒内未响应'],
+    ['华北 · 语音实验', 'minimax', false, null],
+    ['华南 · 低延迟推理', 'doubao', true, 391],
+    ['亚太 · 兼容接口', 'custom', true, null]
+  ];
+  const initialResources = [
+    ['华东通用主池', 'openai', 'default', 3, 3], ['长文本推理池', 'anthropic', 'pro', 2, 18],
+    ['多模态标准池', 'gemini', 'default', 4, 45], ['企业专线一期', 'azure', 'enterprise', 2, 70],
+    ['推理加速池', 'deepseek', 'reasoning', 3, 126], ['海外多模态池', 'vertex', 'global', 2, 385],
+    ['华南通用备用池', 'ali', 'default', 1, 1580], ['批量推理专用池', 'volcengine', 'batch', 2, 3120]
+  ];
+  const initialTasks = [
+    ['failed', '华南 · 广州一站拒绝同步，当前凭据无权访问所选模型。请在聚合站点核对渠道分组和模型授权范围，确认已为该分组启用长文本推理模型后重试。'],
+    ['running'], ['pending'], ['failed', '亚太 · 东京站连接超时，10 秒内未收到响应。'],
+    ['completed'], ['succeeded'], ['completed'], ['completed'], ['succeeded']
+  ];
+  let channels, resources, tasks, latencies, online, empty, tab, filter, hours, current, generation = 0;
+  const disabled = () => online ? '' : 'disabled';
+  const escape = value => String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
+  function after(ms, callback) {
+    const start = generation;
+    setTimeout(() => { if (generation === start) callback(); }, ms);
+  }
+  function metric(label, value, sub, title = value) {
+    return `<div class="sp-metric"><span class="sp-metric__label">${label}</span>
+      <div class="sp-metric__value" title="${title}">${value}</div><div class="sp-metric__sub">${sub}</div></div>`;
+  }
+  function renderMetrics() {
+    const enabled = channels.filter(c => c[2]).length;
+    const [windowLabel, total] = windows[hours];
+    const requests = empty ? 0 : total;
+    const sum = index => empty ? 0 : sites.reduce((n, row) => n + row[index], 0);
+    const count = index => new Set(resources.map(r => r[index])).size;
+    $('#metrics').innerHTML =
+      metric('聚合站点数', sites.length, `实时 <b>${SP.fmt.int(sum(2))}</b> RPM · <b title="${SP.fmt.int(sum(3))}">${SP.fmt.compact(sum(3))}</b> TPM`) +
+      metric('API 渠道数', channels.length, `启用 <b class="sp-text-ok">${enabled}</b>　停用 <b>${channels.length - enabled}</b>`) +
+      metric('API 资源数', resources.length, `<b>${count(1)}</b> 种协议 · <b>${count(2)}</b> 个渠道分组`) +
+      metric('周期请求数', SP.fmt.compact(requests), windowLabel + '累计', SP.fmt.int(requests));
+  }
+  const trunc = (text, cls = '') => `<span class="sp-cell-trunc ${cls}" title="${escape(text)}">${escape(text)}</span>`;
+  const action = (name, i, label) => `<button class="sp-link" data-${name}="${i}" ${disabled()}>${label}</button>`;
+  const cell = (body, cls = '') => `<td class="${cls}">${body}</td>`;
+  const row = (...cells) => '<tr>' + cells.join('') + '</tr>';
+  function table(head, body) {
+    return `<div class="sp-table-wrap"><table class="sp-table" aria-label="${$('#tabs .is-active').innerText}">
+      <colgroup>${head.map(([,width]) => width ? `<col style="width:${width}">` : '<col>').join('')}</colgroup>
+      <thead><tr>${head.map(([name,,cls]) => `<th class="${cls || ''}">${name}</th>`).join('')}</tr></thead>
+      <tbody>${body}</tbody></table></div>`;
+  }
+  function result(value) {
+    if (value == null) return '<span class="sp-text-muted">尚未探测</span>';
+    const ok = typeof value === 'number';
+    return `<span class="sp-inline-result sp-text-${ok ? 'ok' : 'bad'}">${icon(ok ? 'circle-check' : 'circle-x','sp-ic--sm')}
+      ${ok ? `<span>成功 · <span class="num">${value}ms</span></span>` : trunc('失败 · ' + value)}</span>`;
+  }
+  function channelTable() {
+    const body = channels.map(([name, protocol, enabled, value], i) => row(
+      cell(trunc(name), 'is-strong'), cell(products[protocol]),
+      cell(`<label class="sp-switch"><input role="switch" type="checkbox" data-switch="${i}" aria-label="启用${name}" ${enabled ? 'checked' : ''} ${disabled()}>
+        <span class="sp-switch__track"></span>${enabled ? '启用' : '停用'}</label>`),
+      cell(result(value)), cell(action('probe', i, '探测'), 'is-actions')
+    )).join('');
+    return table([['渠道名称','25%'],['协议','19%'],['状态','16%'],['最近探测结果'],['操作','88px','is-actions']],
+      body || `<tr class="sp-table__empty"><td colspan="5"><div class="sp-empty">
+        <div class="sp-empty__icon">${icon('layers')}</div><div class="sp-empty__title">还没有渠道</div>
+        <div class="sp-empty__desc">先提交 API Key 资源，再到同步任务查看处理进度。</div>
+        <div class="sp-empty__actions"><button class="sp-btn sp-btn--primary" data-new ${disabled()}>${icon('plus')}新增资源</button></div>
+      </div></td></tr>`);
+  }
+  function siteTable() {
+    return table([['站点名称','18%'],['地址'],['实时 RPM','12%','is-num'],['实时 TPM','12%','is-num'],['测速延迟','13%','is-num'],['操作','92px','is-actions']],
+      sites.map(([name, url, rpm, tpm], i) => {
+        const busy = latencies[i] === -1;
+        return row(cell(trunc(name),'is-strong'), cell(trunc(url, 'mono')),
+          cell(SP.fmt.int(empty ? 0 : rpm),'is-num'),
+          cell(`<span title="${SP.fmt.int(empty ? 0 : tpm)}">${SP.fmt.compact(empty ? 0 : tpm)}</span>`,'is-num'),
+          cell(busy || !latencies[i] ? '—' : latencies[i] + 'ms','is-num'),
+          cell(busy ? `<span class="sp-text-accent">${icon('refresh-cw','sp-ic--sm sp-ic--spin')} 测速中</span>` : action('test',i,'测速'),'is-actions'));
+      }).join(''));
+  }
+  function taskTable() {
+    const matches = (key, status) => key === 'all' || statuses[status][2] === key;
+    const filters = Object.entries({all:'全部', active:'执行中', failed:'失败', done:'已完成'}).map(([key,label]) => {
+      const n = tasks.filter(([status]) => matches(key,status)).length;
+      return `<button class="sp-status-tab ${key === filter ? 'is-active' : ''} ${key === 'failed' && n ? 'sp-status-tab--bad' : ''}"
+        aria-pressed="${key === filter}" data-value="${key}">${label}<span class="sp-status-tab__count">${n}</span></button>`;
+    }).join('');
+    const body = tasks.map(([status, error], i) => {
+      if (!matches(filter,status)) return '';
+      const [label,tone] = statuses[status];
+      return row(cell(trunc('SYNC-20261218-' + (1086-i),'mono')),cell(`<span class="sp-tag sp-tag--${tone}">${label}</span>`),
+        cell(error ? trunc(error, 'is-error') : '—'), cell(status === 'failed' ? action('retry',i,'重试') : '', 'is-actions'));
+    }).join('');
+    return `<div class="sp-status-tabs" aria-label="任务状态">${filters}</div>` +
+      table([['任务 ID','24%'],['状态','14%'],['错误信息'],['操作','88px','is-actions']],
+        body || '<tr class="sp-table__empty"><td colspan="4"><div class="sp-empty sp-empty--compact">没有符合条件的同步任务</div></td></tr>');
+  }
+  function resourceTable() {
+    return table([['资源名称','26%'],['协议','20%'],['渠道分组'],['目标站点数','15%','is-num'],['更新时间','16%','is-num']],
+      resources.map(([name, protocol, group, n, m]) => {
+        const at = new Date(Date.UTC(2026,11,18,16,42-m)).toISOString().slice(0,16).replace('T',' ');
+        const ago = m >= 1440 ? Math.floor(m/1440)+' 天前' : m >= 60 ? Math.floor(m/60)+' 小时前' : m ? m+' 分钟前' : '刚刚';
+        return row(cell(trunc(name),'is-strong'),cell(products[protocol]),cell(trunc(group,'mono')),cell(n,'is-num'),
+          cell(`<time title="${at} 北京时间">${ago}</time>`,'is-num'));
+      }).join('') || '<tr class="sp-table__empty"><td colspan="5"><div class="sp-empty">还没有提交资源</div></td></tr>');
+  }
+  function render() {
+    $('#offline').hidden = online;
+    SP.hubConnection($('#connection'), online);
+    $('.sp-updated').textContent = online ? '16:42 更新' : '16:35 更新';
+    renderMetrics();
+    const entries = {channels:['渠道',channels], sites:['聚合站点',sites], tasks:['同步任务',tasks], resources:['API Key 资源',resources]};
+    const failures = tasks.filter(([status]) => status === 'failed').length;
+    const extra = {
+      channels: '仅显示本次会话的探测结果', sites: '仅显示本次会话的测速结果',
+      tasks: '执行中含等待任务，已完成含成功任务',
+      resources: `<button class="sp-btn sp-btn--primary sp-btn--sm" data-new ${disabled()}>${icon('plus')}新增资源</button>`
+    };
+    $('#tabs').innerHTML = Object.entries(entries).map(([key,[label,items]]) => {
+      const warn = key === 'tasks' && failures;
+      return `<button class="sp-tab ${key === tab ? 'is-active' : ''}" role="tab" aria-selected="${key === tab}" data-tab="${key}">
+        ${label}<span class="sp-tab__count ${warn ? 'sp-text-bad' : ''}" title="共 ${items.length} 条${warn ? '，其中 ' + failures + ' 条失败' : ''}">${items.length}</span></button>`;
+    }).join('') + `<div class="sp-status-tabs__extra">${extra[tab]}</div>`;
+    $('#list').innerHTML = ({channels:channelTable, sites:siteTable, tasks:taskTable, resources:resourceTable})[tab]();
+  }
+  $('#tabs').addEventListener('sp:change', e => { tab = e.detail.value; render(); });
+  $('#list').addEventListener('sp:change', e => { filter = e.detail.value; render(); });
+  $('#hours').addEventListener('sp:change', e => { hours = Number(e.detail.value); renderMetrics(); });
+  $('#refresh').onclick = () => {
+    if (!online) return SP.toast('warn','Supply Hub 未连接，仍显示上次更新的数据');
+    latencies = latencies.map((value, i) => value === -1 ? sites[i][4] : value);
+    render();
+    SP.toast('success','已刷新渠道与用量数据');
+  };
+  function reconnect() {
+    if (SP.getReview().state === 'offline') SP.setReview({state:'default'});
+    online = true;
+    SP.shell.set({conn:'ok'});
+    render();
+    SP.toast('success','Supply Hub 已连接');
+  }
+  $('#reconnect').onclick = reconnect;
+  document.addEventListener('click', e => {
+    if (!online && e.target.closest('[data-sp-reconnect]')) {
+      e.stopPropagation();
+      reconnect();
+    }
+  }, true);
+  $('#list').onchange = e => {
+    if (!online || !e.target.matches('[data-switch]')) return;
+    const i = +e.target.dataset.switch;
+    if (channels[i][2]) {
+      e.target.checked = true;
+      $('#stop-name').textContent = channels[i][0];
+      $('#disable').onclick = () => {
+        channels[i][2] = false;
+        SP.close();
+        render();
+        SP.toast('success','渠道已停用');
+      };
+      SP.open('stop');
+    } else {
+      channels[i][2] = true;
+      render();
+      SP.toast('success','渠道已启用');
+    }
+  };
+  function showResult(value) {
+    const ok = typeof value === 'number';
+    $('#result').hidden = value == null;
+    $('#result').className = 'sp-alert sp-alert--' + (ok ? 'ok' : 'bad');
+    $('#result').innerHTML = value == null ? '' : icon(ok ? 'circle-check' : 'circle-x') +
+      `<div class="sp-alert__body"><strong>探测${ok ? '成功' : '失败'}</strong> · ${ok ? value + 'ms' : value}${ok ? '' : '。请检查渠道授权。'}</div>`;
+    $('#dismiss').textContent = value == null ? '取消' : '关闭';
+    $('#run').textContent = value == null ? '开始探测' : '重新探测';
+    $('#run').disabled = !online;
+    $('#run').classList.remove('is-loading');
+  }
+  function probe(i, demo = false) {
+    current = i;
+    const [name, protocol,, value] = channels[i];
+    $('#probe-name').textContent = name + ' · ' + products[protocol];
+    $('#model').value = demo ? (i ? 'claude-sonnet-4-5' : 'gpt-4o') : '';
+    $('#endpoint').value = demo ? (i ? '/v1/messages' : '/v1/chat/completions') : '';
+    $('#stream').checked = demo && !i;
+    showResult(demo ? value : null);
+    SP.open('probe');
+  }
+  $('#run').onclick = () => {
+    const i = current;
+    $('#result').hidden = true;
+    $('#run').disabled = true;
+    $('#run').classList.add('is-loading');
+    $('#run').textContent = '探测中';
+    const value = i === 1 && $('#model').value === 'claude-sonnet-4-5' ? '模型无访问权限' : 820 + i*16;
+    after(750, () => {
+      channels[i][3] = value;
+      render();
+      if (current === i) showResult(value);
+    });
+  };
+  $('.sp-panel').onclick = e => {
+    if (!online) return;
+    const button = e.target.closest('button');
+    if (!button) return;
+    const data = button.dataset;
+    if ('new' in data) { tab = 'resources'; render(); drawer(); }
+    if ('probe' in data) probe(+data.probe);
+    if ('test' in data) {
+      const i = +data.test;
+      latencies[i] = -1;
+      render();
+      after(1100, () => { latencies[i] = sites[i][4]; render(); });
+    }
+    if ('retry' in data) {
+      tasks[+data.retry] = ['pending'];
+      render();
+      SP.toast('success','已触发重试，任务正在等待执行');
+    }
+  };
+  let protocol, targets, models;
+  function option(key, label, checked, keep = false) {
+    return `<button class="sp-menu__item ${checked ? 'is-checked' : ''}" data-key="${key}" aria-pressed="${checked}" ${keep ? 'data-sp-keep' : ''}>
+      <span class="sp-menu__text">${label}</span>${checked ? icon('check','sp-menu__check') : ''}</button>`;
+  }
+  function choose(key) {
+    protocol = key;
+    $('#product').textContent = products[key];
+    $('#azure').hidden = key !== 'azure';
+    $('#protocols').innerHTML = Object.entries(products).map(([k,v]) => option(k,v,key === k)).join('');
+  }
+  $('#protocols').onclick = e => {
+    const item = e.target.closest('[data-key]');
+    if (item) {
+      choose(item.dataset.key);
+      SP.dropdown($('#protocols').parentElement,false);
+    }
+  };
+  function selectSites() {
+    $('#targets').classList.toggle('is-placeholder',!targets.size);
+    $('#selected').innerHTML = [...targets].map(i => `<span class="sp-chip">${sites[i][0]}</span>`).join('') || '选择目标站点';
+    $('#options').innerHTML = sites.map(([name],i) => option(i,name,targets.has(i),true)).join('');
+    if (targets.size) mark('#targets',false);
+  }
+  $('#options').onclick = e => {
+    const item = e.target.closest('[data-key]');
+    if (!item) return;
+    e.stopPropagation();
+    const i = +item.dataset.key;
+    if (targets.has(i)) targets.delete(i); else targets.add(i);
+    selectSites();
+  };
+  const token = $('#token');
+  function drawModels() {
+    document.querySelectorAll('.sp-tag-input .sp-chip').forEach(el => el.remove());
+    models.forEach((model,i) => token.insertAdjacentHTML('beforebegin',
+      `<span class="sp-chip"><span class="mono sp-truncate" title="${escape(model)}">${escape(model)}</span>
+        <button class="sp-chip__close" aria-label="移除 ${escape(model)}" data-remove="${i}">${icon('x')}</button></span>`));
+    if (models.length) mark('#token',false);
+  }
+  $('.sp-tag-input').onclick = e => {
+    const btn = e.target.closest('[data-remove]');
+    if (btn) { models.splice(+btn.dataset.remove,1); drawModels(); }
+    token.focus();
+  };
+  function split(text = token.value) {
+    models = [...new Set([...models, ...text.split(/[,，\r\n]+/).map(v => v.trim()).filter(Boolean)])];
+    token.value = '';
+    drawModels();
+  }
+  token.onpaste = e => { e.preventDefault(); split(token.value + e.clipboardData.getData('text/plain')); };
+  token.onkeydown = e => {
+    if (e.isComposing) return;
+    if (['Enter',',','，'].includes(e.key)) { e.preventDefault(); split(); }
+    if (e.key === 'Backspace' && !token.value) { models.pop(); drawModels(); }
+  };
+  token.onblur = () => { if (token.value) split(); };
+  function mark(selector, invalid) {
+    const input = $(selector);
+    const field = input.closest('.sp-field');
+    input.setAttribute('aria-invalid',String(invalid));
+    field.classList.toggle('is-error',invalid);
+    field.querySelector('.sp-field__error').hidden = !invalid;
+  }
+  const required = ['#name','#targets','#secret','#token'];
+  function validate() {
+    const values = [$('#name').value.trim(),targets.size,$('#secret').value.trim(),models.length];
+    required.forEach((selector,i) => mark(selector,!values[i]));
+    return values.every(Boolean);
+  }
+  for (const id of ['#secret','#name']) $(id).oninput = () => { if ($(id).value.trim()) mark(id,false); };
+  function drawer(mode) {
+    const azure = mode === 'azure';
+    required.forEach(id => mark(id,false));
+    choose(azure ? 'azure' : 'openai');
+    $('#name').value = azure ? '亚太企业推理池' : '';
+    $('#group').value = 'default';
+    $('#version').value = azure ? '2024-02-01' : '';
+    $('#note').value = azure ? '新加坡与东京站共用' : '';
+    $('#secret').value = azure ? '••••••••••••••••' : '';
+    targets = new Set(azure ? [3,4] : []);
+    selectSites();
+    token.value = '';
+    models = azure ? ['gpt-4o','gpt-4o-mini'] : [];
+    drawModels();
+    if (mode === 'invalid') validate();
+    SP.open('create');
+    $('.sp-drawer__body').scrollTop = 0;
+  }
+  new MutationObserver(() => {
+    if ($('#create').hidden) $('#secret').value = '';
+  }).observe($('#create'), {attributes:true, attributeFilter:['hidden']});
+  $('#submit').onclick = () => {
+    if (!online) return;
+    if (token.value) split();
+    if (!validate()) { $('#create [aria-invalid="true"]').focus(); return; }
+    resources.unshift([$('#name').value.trim(),protocol,$('#group').value.trim() || 'default',targets.size,0]);
+    $('#secret').value = '';
+    SP.close();
+    render();
+    SP.toast('success','API Key 资源已提交');
+  };
+
+  SP.review({
+    title: 'API Key 渠道',
+    states: [
+      {id:'default',label:'渠道'},
+      {id:'probe-ok',label:'探测成功'},
+      {id:'probe-fail',label:'探测失败'},
+      {id:'testing',label:'测速中'},
+      {id:'tasks',label:'同步失败'},
+      {id:'resources',label:'资源列表'},
+      {id:'azure',label:'新增 Azure'},
+      {id:'invalid',label:'校验出错'},
+      {id:'offline',label:'未连接'},
+      {id:'empty',label:'无渠道'}
+    ],
+    onChange({state}) {
+      generation++;
+      online = state !== 'offline';
+      empty = state === 'empty';
+      if (!online) SP.shell.set({conn:'partial'});
+      channels = empty ? [] : structuredClone(initialChannels);
+      resources = empty ? [] : structuredClone(initialResources);
+      tasks = empty ? [] : structuredClone(initialTasks);
+      latencies = empty ? [] : [38,56,72,134,null,null];
+      if (state === 'testing') latencies[1] = -1;
+      hours = 24;
+      document.querySelectorAll('#hours button').forEach(btn => {
+        const active = +btn.dataset.value === hours;
+        btn.classList.toggle('is-active',active);
+        btn.setAttribute('aria-pressed',String(active));
+      });
+      filter = 'all';
+      tab = ({testing:'sites',tasks:'tasks',resources:'resources',azure:'resources',invalid:'resources'})[state] || 'channels';
+      render();
+      if (state.startsWith('probe-')) probe(state === 'probe-ok' ? 0 : 1,true);
+      if (state === 'azure' || state === 'invalid') drawer(state);
+    }
+  });
+})();
+</script>
+</body>
+</html>

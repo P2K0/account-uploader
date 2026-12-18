@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>星枢 · 空白页面模板</title>
+<!--
+  星枢 B 仪表台 · 空白页面模板（00 号会话产出）
+  用法：复制本文件到 docs/ui-redesign/pages/<page>.html，然后：
+    1. 把下面两处 ../shared/ 路径保持不变（pages/ 与 shared/ 同级）；
+    2. 改 <title>、.sp-app 上的 data-nav（选中菜单，见 README「菜单 key」）；
+    3. 改页头标题、说明和右侧操作；在 <main class="sp-content"> 里放页面内容；
+    4. 抽屉 / 对话框放在 .sp-app 的最后（.sp-overlay），用 data-sp-open="id" 打开；
+    5. 改页面末尾 SP.review({...}) 的 title / roles / states / onChange。
+  侧栏和顶栏由 starpivot-b.js 按角色渲染，不要手写。
+-->
+<link rel="stylesheet" href="../shared/starpivot-b.css" />
+<script src="../shared/starpivot-b.js"></script>
+<style>
+  /* 页面自己的补充样式写在这里：类名用 pg- 前缀，颜色只引用 --sp-* 变量 */
+</style>
+</head>
+<body>
+<!-- 评审工具条（由 SP.review 渲染） -->
+<div class="sp-review"></div>
+
+<div class="sp-viewport">
+<div class="sp-stage">
+<div class="sp-app" data-nav="accounts">
+
+  <!-- 侧栏：JS 按 data-nav 与角色渲染 -->
+  <aside class="sp-side" aria-label="主菜单"></aside>
+
+  <div class="sp-main">
+    <!-- 顶栏：面包屑 + 连接状态 + 自动刷新 + 主题切换 + 用户区（JS 渲染） -->
+    <header class="sp-topbar"></header>
+
+    <main class="sp-content">
+      <!-- 页头：左侧 20px 标题 + 一行说明；右侧依次 更新时间 / 页面级筛选 / 刷新 / 主按钮（最多一个） -->
+      <div class="sp-page-head">
+        <div class="sp-page-head__main">
+          <h1 class="sp-page-title">页面标题</h1>
+          <p class="sp-page-desc">一句话说明这一页回答什么问题</p>
+        </div>
+        <div class="sp-page-head__actions">
+          <span class="sp-updated">16:42 更新</span>
+          <div class="sp-seg" role="group" aria-label="时间窗">
+            <button type="button">近 1 小时</button><button type="button">近 6 小时</button><button type="button" class="is-active">今日</button><button type="button">昨日</button>
+          </div>
+          <button type="button" class="sp-btn"><svg class="sp-ic"><use href="#i-refresh-cw"/></svg>刷新</button>
+          <button type="button" class="sp-btn sp-btn--primary"><svg class="sp-ic"><use href="#i-plus"/></svg>主操作</button>
+        </div>
+      </div>
+
+      <!-- 页面内容从这里开始 -->
+
+    </main>
+  </div>
+
+  <!-- 浮层（抽屉 / 对话框）放这里，例如：
+  <div class="sp-overlay sp-overlay--drawer" id="drawer-detail" hidden>
+    <section class="sp-drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-detail-title"> … </section>
+  </div>
+  -->
+</div>
+</div>
+</div>
+
+<script>
+  SP.review({
+    title: '空白页面模板',
+    // 角色：id 会进入 hash；as 指定壳层角色预设（admin / agent / manager / supplier），决定菜单可见项和用户区
+    roles: [
+      { id: 'admin', label: '平台管理员' },
+      { id: 'agent', label: '总代理' },
+      { id: 'manager', label: '管理供应商' },
+      { id: 'supplier', label: '子供应商' },
+    ],
+    // 状态：页面的关键状态；这里用连接状态演示壳层变化
+    states: [
+      { id: 'default', label: '连接正常' },
+      { id: 'partial', label: '部分离线' },
+      { id: 'down', label: '全部离线' },
+    ],
+    onChange: function (ctx) {
+      // ctx = { theme, role, state, width, roleDef, stateDef, shellRole, first }
+      if (ctx.state === 'partial') SP.shell.set({ conn: ctx.shellRole === 'admin' ? 'partial' : 'down' });
+      if (ctx.state === 'down') SP.shell.set({ conn: 'down' });
+    },
+  });
+</script>
+</body>
+</html>

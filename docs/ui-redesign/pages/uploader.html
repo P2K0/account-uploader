@@ -1,0 +1,592 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>星枢 · 交付</title>
+<link rel="stylesheet" href="../shared/starpivot-b.css" />
+<script src="../shared/starpivot-b.js"></script>
+<style>
+  .pg-work { align-items: start; font-variant-numeric: tabular-nums; }
+  .pg-entry { display: grid; gap: var(--sp-gap); grid-template-columns: minmax(0, 1fr) clamp(194px,23%,320px); }
+  .pg-entry .sp-paste__input { min-height: 150px; height: 150px; }
+  .pg-entry.pg-blank .sp-paste__input { min-height: 250px; }
+  .pg-formats { font-size: 12px; gap: 8px; color: var(--sp-fg-2); }
+  .pg-formats .sp-divider { margin: 2px 0; }
+  .pg-editor { max-width: 960px; }
+  .pg-preview .sp-parse__body { max-height: clamp(135px, var(--sp-screen-h) - 557px, 271px); }
+  .pg-preview .sp-table th { height: 32px; }
+  .pg-area:has(.sp-settings-dock) { min-height: calc(var(--sp-screen-h) - 181px); }
+  .pg-area:has(.sp-settings-dock__body:not([hidden])) .sp-parse__body { max-height: 135px; }
+  .pg-area:has(.sp-settings-dock__body:not([hidden])) .pg-entry .sp-paste__input { min-height: 112px; height: 112px; }
+  .pg-area:has(.sp-settings-dock__body:not([hidden])) .pg-formats { gap: 4px; }
+  .pg-auth { padding: 22px 20px; }
+  .pg-auth .sp-step-body { margin-top: 22px; padding-top: 20px; }
+  .pg-device { grid-template-columns: 260px minmax(0,1fr); align-items: center; gap: 20px; }
+  .pg-device .sp-copy--lg { flex: none; height: 56px; }
+  .pg-device .sp-copy__value { font-size: 22px; }
+  .pg-grow { flex: 1; min-width: 0; }
+  .pg-help { padding-left: 20px; list-style: decimal; }
+  .pg-help li + li { margin-top: 8px; }
+  @container (min-width: 1260px) {
+    .pg-entry { grid-template-columns: 960px 1fr; }
+    .sp-results--actions .sp-result { grid-template-columns: 16px minmax(240px, 460px) 68px 52px minmax(200px, 480px) 86px; }
+    .pg-formats { max-width: 360px; }
+  }
+  .pg-area { container-type: inline-size; }
+  @container (max-width: 800px) {
+    .pg-entry { grid-template-columns: minmax(0,1fr) 190px; }
+    .pg-entry .sp-paste__foot { gap: 5px; }
+    .sp-results--actions .sp-result { gap: 6px; }
+    .pg-area:has(.sp-settings-dock__body:not([hidden])) .pg-preview .sp-parse__body { max-height: 101px; }
+  }
+  @media (max-height: 800px) {
+    .pg-entry .sp-paste__input { min-height: 126px; height: 126px; }
+    .pg-entry .pg-formats { gap: 5px; }
+  }
+</style>
+</head>
+<body>
+<div class="sp-review"></div>
+<div class="sp-viewport sp-viewport--sticky">
+<div class="sp-stage">
+<div class="sp-app" data-nav="uploader">
+  <aside class="sp-side" aria-label="主菜单"></aside>
+  <div class="sp-main">
+    <header class="sp-topbar"></header>
+    <main class="sp-content">
+      <div class="sp-page-head">
+        <div class="sp-page-head__main">
+          <h1 class="sp-page-title">交付</h1>
+          <p class="sp-page-desc">粘贴凭据或完成授权，将 Antigravity 账号导入账号池。</p>
+        </div>
+        <div class="sp-page-head__actions">
+          <span class="sp-updated">16:42 更新</span>
+          <a data-review-link="" href="faq.html" class="sp-link"><svg class="sp-ic"><use href="#i-circle-help"/></svg>常见问题</a>
+        </div>
+      </div>
+      <div class="sp-grid-side pg-work">
+        <section class="sp-panel">
+          <div class="sp-panel__head"><h2 class="sp-panel__title">导入方式</h2></div>
+          <div class="sp-panel__body sp-stack-v sp-choice-cards" id="methods" role="group" aria-label="导入方式"></div>
+        </section>
+        <div class="sp-stack-v pg-area" id="area"></div>
+      </div>
+    </main>
+  </div>
+  <div class="sp-overlay" id="dialog" hidden>
+    <section class="sp-dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title"></section>
+  </div>
+</div>
+</div>
+</div>
+
+<script>
+(() => {
+  const $ = selector => document.querySelector(selector);
+  const icon = SP.icon;
+  const esc = value => String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+  const states = [
+    ['paste','解析预览'], ['empty','空白'], ['settings','可选设置'], ['running','导入中'], ['results','部分失败'],
+    ['oauth','生成链接'], ['callback','等待回调'], ['oauth-done','授权完成'],
+    ['device','设备验证'], ['device-done','验证成功'], ['expired','设备码过期']
+  ];
+  const methods = [
+    ['paste','clipboard-paste','粘贴凭据','已有一条或多条 Refresh Token'],
+    ['oauth','globe','OAuth 网页授权','在浏览器登录并复制回调链接'],
+    ['device','smartphone','设备码授权','在另一台设备上登录并确认']
+  ];
+  const defaults = () => ({ name:'', prefix:'', pool:'', concurrency:'', proxy:'', activate:true });
+  let state, mode, settings, expanded, rows, job, pending, timer;
+  let deviceStart = false, oauthThird = false;
+  const area = $('#area');
+  function go(next, extra = {}) {
+    pending = extra;
+    SP.setReview({ state: next });
+  }
+  function drawMethods() {
+    $('#methods').innerHTML = methods.map(([key, glyph, title, detail]) =>
+      `<button class="sp-choice-card" data-method="${key}" aria-pressed="${mode === key}" ${state === 'running' ? 'disabled' : ''}>
+        ${icon(glyph,'sp-ic--lg')}<span class="sp-strong">${title}</span>${mode === key ? icon('check') : ''}
+        <small>${detail}</small>
+      </button>`).join('');
+  }
+  // 全部为本地演示数据。仅用可辨认的首尾片段构造示例。
+  function example() {
+    const ends = ['Xk2Q','Lm7A','Pq0Z','Rt5K','Vw3N','Yb8C'];
+    const lines = [];
+    for (let n = 1; n <= 132; n++) {
+      const previous = {3:1, 37:15, 106:78}[n];
+      const name = 'ag-pro-' + String(n).padStart(3,'0') + '@example.com';
+      const end = ends[n-1] || (n * 7951).toString(36).padStart(4,'0').slice(-4);
+      lines.push(previous ? lines[previous-1] : name + '|' + (n === 5 ? '' : '1//0' + (n%2 ? 'e' : 'g') + '••••••' + end));
+    }
+    return lines.join('\n');
+  }
+  function mask(value) {
+    if (!value) return '';
+    if (value.length < 11) return '••••••';
+    return value.slice(0,5) + '••••••' + value.slice(-4);
+  }
+  function parse(text, seen = new Map(), offset = 0) {
+    const records = [];
+    function add(line, item, error = '') {
+      line += offset;
+      const name = String(item?.name ?? item?.email ?? item?.account ?? '').trim();
+      const token = String(item?.refresh_token ?? item?.refreshToken ?? item?.token ?? item?.setup_token ?? '').trim();
+      const proxy = !!(item?.proxy ?? item?.proxy_url);
+      const first = seen.get(token);
+      const reason = error || (!token ? '缺少 Refresh Token' : first ? '与第 ' + first + ' 行相同' : '');
+      const kind = error || !token ? 'invalid' : first ? 'dup' : 'valid';
+      if (kind === 'valid') seen.set(token, line);
+      records.push({ line, name, token:mask(token), kind, reason, proxy });
+    }
+    function array(value, start) {
+      try {
+        JSON.parse(value).forEach((item,i) => add(start+i, item, !item || typeof item !== 'object' || Array.isArray(item) ? '需要 JSON 对象' : ''));
+      } catch { add(start, null, 'JSON 数组格式错误'); }
+    }
+    if (text.trim().startsWith('[')) array(text.trim(),1);
+    else text.split(/\r?\n/).forEach((value, i) => {
+      const s = value.trim();
+      if (!s) return;
+      if (s.startsWith('{')) {
+        try { add(i+1, JSON.parse(s)); } catch { add(i+1, null, 'JSON 格式错误'); }
+      } else {
+        const pair = s.match(/^(.*?)(?:\||----)(.*)$/);
+        if (pair) add(i+1,{ name:pair[1], token:pair[2] });
+        else if (s.includes('@')) add(i+1,{ name:s });
+        else add(i+1,{ token:s });
+      }
+    });
+    return records;
+  }
+  const valid = () => rows.filter(r => r.kind === 'valid');
+  function asText(entries) {
+    const lines = [];
+    for (const r of entries) lines[r.line-1] = (r.name ? r.name + '|' : '') + (r.token || (r.name ? '' : '|'));
+    return lines.join('\n');
+  }
+  function segments(list, id) {
+    return `<div class="sp-seg sp-seg--sm" id="${id}">${list.map(([key,label,count],i) =>
+      `<button class="${i ? '' : 'is-active'}" aria-pressed="${!i}" data-value="${key}">${label} <span class="sp-seg__count">${count}</span></button>`
+    ).join('')}</div>`;
+  }
+  function paste() {
+    area.innerHTML = `<div class="pg-entry">
+      <div class="sp-paste">
+        <div class="sp-paste__head"><label class="sp-paste__label" for="input">粘贴凭据</label><span>预览仅用示例数据</span>
+          <span class="sp-paste__count" aria-live="polite"></span></div>
+        <textarea id="input" class="sp-paste__input" autocomplete="off" spellcheck="false" placeholder="在此粘贴一条或多条 Refresh Token，或拖入文件&#10;&#10;例如&#10;ag-pro-001@example.com|1//0e••••••Xk2Q&#10;ag-pro-002@example.com|1//0g••••••Lm7A"></textarea>
+        <div class="sp-paste__foot">${icon('file-up')}拖入 .json、.jsonl、.txt 文件，或
+          <button class="sp-link" data-action="file">选择文件</button><input id="files" type="file" accept=".json,.jsonl,.txt" multiple hidden>
+          <span class="sp-paste__foot-right" id="reset"></span>
+        </div>
+        <div class="sp-paste__drop">${icon('file-up')}松开即可追加文件</div>
+      </div>
+      <aside class="sp-panel">
+        <div class="sp-panel__head"><h2 class="sp-panel__title">支持格式</h2></div>
+        <div class="sp-panel__body sp-stack-v pg-formats">
+          <span class="sp-text-muted">文本 · 每行一条</span>
+          <span>名称 <code class="sp-code">|</code> Token</span>
+          <span>名称 <code class="sp-code">----</code> Token</span>
+          <span>纯 Token</span>
+          <div class="sp-divider"></div>
+          <span>JSON 数组</span><span>NDJSON · 每行一个对象</span>
+        </div>
+      </aside>
+    </div>
+    <div id="preview" class="sp-parse pg-preview"></div>
+    <div id="single" class="pg-editor"></div>
+    <div class="sp-panel sp-settings-dock" id="dock"></div>`;
+    $('#input').value = asText(rows);
+    updatePreview();
+  }
+  function updatePreview() {
+    const total = rows.length, n = valid().length;
+    const duplicates = rows.filter(r => r.kind === 'dup').length;
+    const bad = total - n - duplicates;
+    $('.pg-entry').classList.toggle('pg-blank', !total);
+    $('.sp-paste__count').innerHTML = `<span>共 <b>${total}</b> 行</span>`;
+    $('#reset').innerHTML = total ? '<button class="sp-link sp-link--muted" data-action="clear-input">清空</button>' :
+      '<button class="sp-link" data-action="example">填入示例</button>';
+    $('#preview').hidden = !total;
+    if (total) {
+      $('#preview').innerHTML = `${SP.parseHead([total,n,duplicates,bad],'all',['all','valid','dup','invalid'],'仅检查格式和重复项')}
+        <div class="sp-parse__body"><table class="sp-table sp-table--compact">
+          <colgroup><col style="width:56px"><col><col style="width:25%"><col style="width:31%"></colgroup>
+          <thead><tr><th class="is-line">行号</th><th>名称</th><th>Token（已脱敏）</th><th>解析结果</th></tr></thead>
+          <tbody></tbody></table></div>
+        <div class="sp-parse__foot"><span>${n ? `仅导入 <b class="num sp-text-fg">${n}</b> 条有效凭据` : '暂无有效凭据，请检查格式'}${total > n ? '，自动跳过重复和无效行' : ''}。</span>
+          ${total > n ? '<button class="sp-link" data-action="locate">定位首个问题行</button>' : ''}</div>`;
+      showRows('all');
+    }
+    $('#single').hidden = n !== 1;
+    $('#single').innerHTML = n === 1 ? nameField('name',valid()[0].name) : '';
+    drawDock();
+  }
+  function showRows(filter) {
+    const kinds = { valid:['ok','有效'], dup:['warn','重复'], invalid:['bad','无效'] };
+    $('#preview tbody').innerHTML = rows.filter(r => filter === 'all' || r.kind === filter).map(r => {
+      const [color,label] = kinds[r.kind];
+      const name = esc(r.name || '自动命名'), reason = esc(r.reason);
+      return `<tr class="is-${r.kind}"><td class="is-line">${r.line}</td>
+        <td title="${name}">${name}</td><td class="mono">${esc(r.token) || '—'}</td>
+        <td title="${label} ${reason}"><span class="sp-tag sp-tag--${color}">${label}</span><span class="sp-parse__reason">${reason}</span></td></tr>`;
+    }).join('') || '<tr><td colspan="4" class="sp-text-muted">没有符合条件的凭据</td></tr>';
+    $('.sp-parse__body').scrollTop = 0;
+  }
+  function nameField(key, hint = '') {
+    const batch = key === 'prefix';
+    return `<label class="sp-field"><span class="sp-field__label">${batch ? '备注名前缀' : '备注名'}<small>${batch ? '仅用于未命名行，自动加序号' : '选填'}</small></span>
+      <input class="sp-input" data-key="${key}" placeholder="${esc(hint || '留空自动命名')}" value="${esc(settings[key])}"></label>`;
+  }
+  function config() {
+    const single = mode === 'paste' && valid().length === 1;
+    return `<div class="sp-panel__body sp-settings-dock__body" id="config" ${expanded ? '' : 'hidden'}>
+      <div class="sp-form sp-form--cols-2 pg-editor">
+        ${single ? '' : nameField(mode === 'paste' ? 'prefix' : 'name')}
+        <div class="sp-field"><label class="sp-field__label" for="concurrency">账号并发数<small>至少 1，留空用默认值</small></label>
+          <div class="sp-number"><button aria-label="减少并发数">${icon('minus')}</button><input id="concurrency" data-key="concurrency" type="number" min="1" placeholder="默认" value="${esc(settings.concurrency)}"><button aria-label="增加并发数">${icon('plus')}</button></div>
+        </div>
+        <label class="sp-field"><span class="sp-field__label">代理池 ID</span>
+          <input class="sp-input" list="pools" data-key="pool" value="${esc(settings.pool)}" placeholder="选择代理池或输入自定义 ID">
+          <datalist id="pools"><option value="pool-01">北美代理池</option><option value="pool-02">亚太代理池</option></datalist>
+        </label>
+        <label class="sp-field"><span class="sp-field__label">独立代理地址<small>优先使用每行指定的代理</small></span>
+          <input class="sp-input" data-key="proxy" type="password" autocomplete="off" value="${esc(settings.proxy)}" placeholder="可选，如 http://203.0.113.24:8080">
+        </label>
+        <label class="sp-check"><input type="checkbox" data-key="activate" ${settings.activate ? 'checked' : ''}><span class="sp-check__box"></span>导入成功后自动启用账号</label>
+      </div></div>`;
+  }
+  function summary() {
+    const proxy = settings.proxy ? '独立代理' : settings.pool || '默认代理池';
+    return `代理：${proxy}　·　并发：${settings.concurrency || '默认'}　·　${settings.activate ? '导入后自动启用' : '导入后不自动启用'}`;
+  }
+  function drawDock() {
+    const n = valid().length;
+    $('#dock').innerHTML = `<div class="sp-panel__foot">
+      <div class="sp-row sp-settings-dock__summary">${icon('sliders-horizontal')}
+        <span class="sp-truncate" id="summary" title="${esc(summary())}">${esc(summary())}</span>
+        <button class="sp-link" aria-controls="config" aria-expanded="${expanded}" data-action="edit">${expanded ? '收起' : '修改'}${icon(expanded ? 'chevron-up' : 'chevron-down')}</button>
+      </div>
+      ${mode === 'paste' ? `<button class="sp-btn sp-btn--primary" data-action="import" ${!n ? 'disabled' : ''}>${icon('cloud-upload')}导入 ${n} 条</button>` : ''}
+    </div>${config()}`;
+  }
+
+  const solutions = {
+    timeout: ['代理连接超时','检查代理是否到期、代理池是否有可用节点。','回填失败项后，点击「修改」，换用可访问登录页的代理再导入。'],
+    revoked: ['凭据已失效','确认凭据完整，且由 Antigravity 签发。','重新获取 Refresh Token 后替换对应行，或改用 OAuth 网页授权。']
+  };
+  function makeJob(items, sample) {
+    return items.map((row,i) => {
+      const line = row.line;
+      const cause = !sample ? '' : [2,9,14,48,96].includes(line) ? 'timeout' : [6,72].includes(line) ? 'revoked' : '';
+      const fallback = settings.prefix ? settings.prefix + '-' + (i+1) : '账号 ' + (i+1);
+      const name = (items.length === 1 && settings.name) || row.name || fallback;
+      return { ...row, name, cause, index:i+1 };
+    });
+  }
+  function resultRow(item, status) {
+    const { index, name, line, cause } = item;
+    const message = { ok:'已入库 · AG-' + (4100 + index), bad:solutions[cause]?.[0], run:'正在导入', wait:'等待导入' }[status];
+    const glyph = { ok:'circle-check', bad:'circle-x', run:'loader-circle', wait:'clock' }[status];
+    const time = status === 'ok' ? (0.7+(index%8)/10).toFixed(1) + ' 秒' : status === 'bad' ? (cause === 'timeout' ? '10.0 秒' : '0.4 秒') : '—';
+    return `<div class="sp-result is-${status}">${icon(glyph)}
+      <span class="sp-result__name" title="${esc(name)}">${esc(name)}</span>
+      <span class="sp-result__meta">${line ? '第 ' + line + ' 行' : '单条'}</span><span class="sp-result__time">${time}</span>
+      <span class="sp-result__msg" title="${message}">${message}</span>
+      ${status === 'bad' ? `<button class="sp-link" data-action="${cause}">查看解决办法</button>` : ''}
+    </div>`;
+  }
+  function renderList(filter = 'all') {
+    let items = job, processed = job.length;
+    if (state === 'running') {
+      processed = Math.floor(job.length/2);
+      items = [...job.slice(processed,processed+4), ...job.slice(0,processed).reverse(), ...job.slice(processed+4)];
+    } else if (filter === 'all') {
+      items = [...job.filter(r => r.cause), ...job.filter(r => !r.cause)];
+    } else items = job.filter(r => r.cause === filter);
+    $('.sp-results__list').innerHTML = items.map(r => resultRow(r, r.index > processed ? (r.index <= processed+4 ? 'run' : 'wait') : r.cause ? 'bad' : 'ok')).join('');
+    $('.sp-results__list').scrollTop = 0;
+  }
+  function results() {
+    const running = state === 'running', total = job.length;
+    const processed = running ? Math.floor(total/2) : total;
+    const failed = job.slice(0,processed).filter(r => r.cause).length;
+    const percent = Math.round(processed/total*100);
+    const filters = [['all','全部',total],...Object.entries(solutions).map(([key,[label]]) => [key,label,job.filter(r => r.cause === key).length]),['success','成功',total-failed]];
+    const accounts = '<a class="sp-btn sp-btn--sm" data-review-link="" href="accounts.html">去账号池查看' + icon('arrow-right') + '</a>';
+    area.insertAdjacentHTML('beforeend',`<section class="sp-results sp-results--actions">
+      <div class="sp-results__head">
+        <h2 class="sp-panel__title">本次任务结果</h2>
+        ${running ? `<span class="sp-results__stat is-run">${icon('loader-circle','sp-ic--spin')}已处理 <b>${processed} / ${total}</b></span>` : ''}
+        <span class="sp-results__stat is-ok">${icon('circle-check')}成功 <b>${processed-failed}</b></span>
+        <span class="sp-results__stat is-bad">${icon('circle-x')}失败 <b>${failed}</b></span>
+        <div class="sp-results__actions">
+          ${running ? `<span class="num sp-text-accent">${percent}%</span>` :
+            (failed ? `<button class="sp-btn sp-btn--sm sp-btn--primary" data-action="retry">${icon('rotate-ccw')}重试失败项</button>` : '') + accounts}
+        </div>
+      </div>
+      ${running ? `<div class="sp-results__progress"><div class="sp-bar sp-bar--md" role="progressbar" aria-label="导入进度" aria-valuenow="${processed}" aria-valuemin="0" aria-valuemax="${total}"><i class="sp-c-accent" style="width:${percent}%"></i></div></div>` :
+        failed ? `<div class="sp-filterbar">${segments(filters.filter(x => x[2]),'causes')}</div>` : ''}
+      <div class="sp-results__list"></div>
+      <div class="sp-panel__foot">
+        <span>${running ? '正在导入，请保持页面打开。' : failed ? '失败项排在前面。重试时只回填失败项，确认后再提交。' : '本次导入已完成。'}</span>
+        ${running ? '' : `<div class="sp-row">${mode === 'paste' ? '<button class="sp-link" data-action="again">继续导入</button><span class="sp-divider sp-divider--v"></span>' : ''}
+          <button class="sp-link sp-link--muted" data-action="clear-results">清空</button></div>`}
+      </div>
+    </section>`);
+    renderList();
+  }
+
+  function steps(titles, current, descriptions) {
+    return `<div class="sp-steps">${titles.map((title,i) => {
+      const status = state === 'expired' && i === 1 ? 'error' : i < current ? 'done' : i === current ? 'active' : 'todo';
+      return `<div class="sp-step is-${status}" ${status === 'active' ? 'aria-current="step"' : ''}>
+        <span class="sp-step__index">${status === 'done' ? icon('check') : status === 'error' ? icon('x') : i+1}</span>
+        <div class="sp-step__text"><span class="sp-step__title">${title}</span><span class="sp-step__desc">${descriptions[i]}</span></div></div>`;
+    }).join('')}</div>`;
+  }
+  function copyField(value, large = false) {
+    return `<div class="sp-copy pg-grow ${large ? 'sp-copy--lg' : ''}"><span class="sp-copy__value"><span title="${value}">${value}</span></span>
+      <button class="sp-copy__btn" data-sp-copy>${icon('copy')}复制</button></div>`;
+  }
+  function oauthBody() {
+    if (state === 'oauth') return `<div class="sp-stack-v">
+      <b>为当前账号生成专属授权链接</b>
+      <p class="sp-text-muted">每次授权仅用于一个账号。登录后，复制浏览器地址栏中的完整回调链接并返回这里。</p>
+      <div class="sp-row"><button class="sp-btn sp-btn--primary" data-action="generate">${icon('link')}生成授权链接</button></div></div>`;
+    return `<div class="sp-form">
+      ${oauthThird ? '<div class="sp-row sp-row--between"><span class="sp-text-muted">已完成浏览器登录</span><button class="sp-link" data-action="back">回看授权链接</button></div>' :
+        `<div class="sp-field"><span class="sp-field__label">授权链接</span>
+          <div class="sp-row">${copyField('https://accounts.example.com/oauth/authorize?client_id=ag••••&amp;state=8F••••')}
+            <button class="sp-btn" data-action="open-oauth">${icon('external-link')}打开</button></div>
+          <p class="sp-field__help">请在浏览器中登录，确认授权后复制地址栏中的完整链接。</p></div>`}
+      <label class="sp-field"><span class="sp-field__label is-required">回调链接或授权码</span>
+        <input id="callback" type="password" autocomplete="off" class="sp-input" placeholder="粘贴完整回调链接，或单独粘贴授权码"></label>
+      <div class="sp-row"><button class="sp-btn sp-btn--primary" data-action="submit" disabled>提交授权</button></div>
+    </div>`;
+  }
+  function deviceBody() {
+    if (deviceStart) return '<div class="sp-stack-v"><p>获取一次性设备码后，在另一台设备的浏览器中打开验证页。</p><div class="sp-row"><button class="sp-btn sp-btn--primary" data-action="fetch">获取设备码</button></div></div>';
+    if (state === 'expired') return `<div class="sp-alert sp-alert--bad">${icon('circle-x')}
+      <div class="sp-alert__body"><strong>设备码已过期。</strong>自动检查已停止，请获取新设备码并重新验证。</div>
+      <div class="sp-alert__actions"><button class="sp-btn sp-btn--primary" data-action="fetch">重新获取设备码</button></div></div>`;
+    return `<div class="sp-stack-v">
+      <div class="sp-grid-2 pg-device">
+        <div class="sp-field"><span class="sp-field__label">设备码</span>${copyField('WDJB-MJHT', true)}</div>
+        <div class="sp-field"><span class="sp-field__label">在验证页输入左侧设备码</span>
+          <div class="sp-row"><button class="sp-link" data-action="verify">https://accounts.example.com/device ${icon('external-link')}</button></div>
+          <span class="sp-field__help">${icon('timer','sp-ic--sm')} 剩余有效时间 <b class="num sp-text-fg">08:24</b></span>
+        </div>
+      </div>
+      <div class="sp-divider"></div>
+      <div class="sp-row sp-row--between"><div class="sp-row"><span class="sp-tag sp-tag--accent">等待验证</span><span class="sp-text-muted">每 5 秒检查一次</span></div>
+        <button class="sp-btn" data-action="check">${icon('refresh-cw')}立即检查一次</button></div></div>`;
+  }
+  function auth() {
+    const oauth = mode === 'oauth', done = state.endsWith('-done'), expired = state === 'expired';
+    const first = state === 'oauth' || deviceStart;
+    const index = done ? 3 : first ? 0 : oauthThird ? 2 : 1;
+    const titles = oauth ? ['生成授权链接','在浏览器登录','提交回调'] : ['获取设备码','在验证页输入设备码','完成授权'];
+    const desc = [first ? '准备开始' : oauth ? '已生成' : '已获取', expired ? '设备码已过期' : index > 1 ? (oauth ? '已登录' : '已验证') : first ? '待操作' : oauth ? '等待登录' : '等待验证', done ? '已入库' : oauth ? '回调链接或授权码' : '自动写入账号池'];
+    area.innerHTML = `<section class="sp-panel">
+      <div class="sp-panel__head"><h2 class="sp-panel__title">${oauth ? 'OAuth 网页授权' : '设备码授权'}</h2>
+        ${done ? '<button class="sp-link" data-action="another">继续授权</button>' :
+          `<button class="sp-link sp-link--muted" data-action="cancel">${oauth ? '取消当前授权' : expired || first ? '返回' : '取消等待'}</button>`}</div>
+      <div class="sp-panel__body pg-auth pg-editor">
+        ${steps(titles,index,desc)}
+        ${done ? '' : `<div class="sp-step-body">${oauth ? oauthBody() : deviceBody()}</div>`}
+      </div>
+    </section>`;
+    if (done) {
+      job = [{ index:1, name:settings.name || (oauth ? 'ag-pro-141@example.com' : 'ag-pro-142@example.com') }];
+      results();
+    } else {
+      area.insertAdjacentHTML('beforeend','<div class="sp-panel" id="dock"></div>');
+      drawDock();
+    }
+  }
+  function dialog(title, body, label, onAccept) {
+    $('#dialog section').innerHTML = `<div class="sp-dialog__head"><h2 id="dialog-title" class="sp-dialog__title">${title}</h2></div>
+      <div class="sp-dialog__body">${body}</div>
+      <div class="sp-dialog__foot"><button class="sp-btn" data-sp-close>${onAccept ? '返回' : '知道了'}</button>
+        ${onAccept ? `<button id="confirm" class="sp-btn sp-btn--${label.startsWith('模拟') ? 'primary' : 'danger'}">${label}</button>` : ''}</div>`;
+    if (onAccept) $('#confirm').onclick = () => { SP.close(); onAccept(); };
+    SP.open('dialog');
+  }
+  const switchTo = key => {
+    if (key === 'paste') go(rows.length ? 'paste' : 'empty',{rows});
+    if (key === 'oauth') go('oauth',{rows});
+    if (key === 'device') go('device',{rows, start:true});
+  };
+  function leave(key) {
+    if (state === 'callback' || (state === 'device' && !deviceStart)) {
+      dialog('取消当前授权？', mode === 'oauth' ? '本次链接和已填的授权码将失效，需要重新生成链接。' : '将停止自动检查。本次设备码将无法继续使用。','确认取消',() => switchTo(key));
+    } else switchTo(key);
+  }
+  $('#methods').onclick = event => {
+    const key = event.target.closest('[data-method]')?.dataset.method;
+    if (key && key !== mode) leave(key);
+  };
+  area.addEventListener('sp:change', event => {
+    if (event.target.dataset.seg === 'filter') showRows(event.detail.value);
+    if (event.target.id === 'causes') renderList(event.detail.value === 'success' ? '' : event.detail.value);
+  });
+  function readInput() {
+    rows = parse($('#input').value);
+    updatePreview();
+  }
+  area.oninput = ({target}) => {
+    if (target.id === 'input') readInput();
+    if (target.id === 'callback') {
+      const hasCode = !!target.value.trim();
+      if (hasCode && !oauthThird) {
+        oauthThird = true;
+        auth();
+        $('#callback').value = '••••••';
+        $('#callback').focus();
+      }
+      $('[data-action="submit"]').disabled = !hasCode;
+    }
+    const key = target.dataset.key;
+    if (key) {
+      settings[key] = target.type === 'checkbox' ? target.checked : target.value.trim();
+      $('#summary').textContent = $('#summary').title = summary();
+    }
+  };
+  area.onpaste = event => {
+    if (event.target.id !== 'input' || !event.clipboardData) return;
+    event.preventDefault();
+    const input = event.target;
+    input.setRangeText(event.clipboardData.getData('text/plain'),input.selectionStart,input.selectionEnd,'end');
+    readInput();
+    input.value = asText(rows);
+  };
+  // 文件用共享拖入提示，读取时合并解析结果，避免多个 JSON 数组拼成无效 JSON。
+  async function appendFiles(files) {
+    const input = $('#input');
+    if (!files?.length) return;
+    if (files.some(f => !/\.(?:jsonl?|txt)$/i.test(f.name))) return SP.toast('warn','请选择 .json、.jsonl 或 .txt 文件');
+    try {
+      const contents = await Promise.all(files.map(f => f.text()));
+      if (input !== $('#input')) return;
+      const seen = new Map(valid().map(r => [r.token,r.line]));
+      for (const text of contents) rows = rows.concat(parse(text,seen,rows.at(-1)?.line || 0));
+      input.value = asText(rows);
+      updatePreview();
+    } catch { SP.toast('error','无法读取文件，请检查文件内容后重试'); }
+  }
+  area.onchange = ({target}) => {
+    if (target.id === 'files') { appendFiles([...target.files]); target.value = ''; }
+  };
+  area.ondrop = event => {
+    const pasteBox = event.target.closest('.sp-paste');
+    if (!pasteBox) return;
+    event.preventDefault();
+    pasteBox.classList.remove('is-dragover');
+    event.stopPropagation();
+    appendFiles([...event.dataTransfer.files]);
+  };
+  area.addEventListener('focusout', event => {
+    if (event.target.id === 'input') event.target.value = asText(rows);
+  });
+  function startImport() {
+    const sample = asText(rows) === example();
+    const task = makeJob(valid(),sample);
+    go('running',{rows, job:task});
+    timer = setTimeout(() => go('results',{rows, job:task}), 2500);
+  }
+  area.onclick = event => {
+    const action = event.target.closest('[data-action]')?.dataset.action;
+    if (!action) return;
+    if (['import','generate','fetch','submit'].includes(action) && $('#concurrency') && !$('#concurrency').validity.valid) {
+      $('#config').hidden = false;
+      $('#concurrency').reportValidity();
+      return;
+    }
+    switch (action) {
+      case 'file': $('#files').click(); break;
+      case 'example': go('paste'); break;
+      case 'clear-input':
+        dialog('清空 ' + rows.length + ' 行凭据？','将移除当前输入和解析预览，已入库的账号不受影响。','确认清空',() => go('empty')); break;
+      case 'locate': {
+        const first = rows.find(r => r.kind !== 'valid').line - 1;
+        const input = $('#input');
+        input.value = asText(rows);
+        input.focus();
+        const offset = input.value.split('\n').slice(0,first).reduce((sum,s) => sum + s.length + 1,0);
+        input.setSelectionRange(offset,offset + input.value.slice(offset).split('\n')[0].length);
+        input.scrollTop = Math.max(0,(first-2)*21);
+        break;
+      }
+      case 'edit':
+        expanded = !expanded;
+        drawDock();
+        $('[data-action="edit"]').focus({preventScroll:true});
+        if (expanded && mode === 'paste') window.scrollTo(0,document.body.scrollHeight);
+        break;
+      case 'import': startImport(); break;
+      case 'timeout': case 'revoked': {
+        const [title,...tips] = solutions[action];
+        dialog(title,'<ol class="pg-help">' + tips.map(t => '<li>' + t + '</li>').join('') + '</ol>');
+        break;
+      }
+      case 'retry': {
+        const failures = job.filter(r => r.cause).map((r,i) => ({ ...r, line:i+1 }));
+        go('paste',{ rows:failures });
+        SP.toast('success','已回填 ' + failures.length + ' 条失败凭据，请检查后再导入');
+        break;
+      }
+      case 'again': go('empty',{rows:[]}); break;
+      case 'clear-results':
+        dialog('清空 ' + job.length + ' 条结果？','仅移除本次结果和重试入口，保留未成功的输入，已入库账号不受影响。','确认清空',() => {
+          if (mode !== 'paste') switchTo(mode);
+          else {
+            const failed = job.filter(r => r.cause).map((r,i) => ({...r, line:i+1}));
+            go(failed.length ? 'paste' : 'empty',{rows:failed});
+          }
+        }); break;
+      case 'cancel': leave(state === 'oauth' || deviceStart ? 'paste' : mode); break;
+      case 'another': switchTo(mode); break;
+      case 'generate': go('callback',{rows}); break;
+      case 'open-oauth':
+        dialog('在浏览器登录','设计稿使用示例授权链接。模拟登录后，将回到第三步填写回调链接或授权码。','模拟登录',() => { oauthThird = true; auth(); $('#callback').focus(); }); break;
+      case 'back': oauthThird = false; auth(); break;
+      case 'submit': go('oauth-done',{rows}); break;
+      case 'fetch': go('device',{rows}); break;
+      case 'verify':
+        dialog('在验证页输入设备码','设计稿使用示例验证页。模拟验证后，设备码授权将完成。','模拟验证',() => go('device-done',{rows})); break;
+      case 'check': SP.toast('warn','仍在等待验证，请在验证页输入设备码'); break;
+    }
+  };
+  SP.review({
+    roles: SP.poolRoles,
+    title:'交付', states:states.map(([id,label]) => ({id,label})),
+    onChange(ctx) {
+      if (ctx.state === state && !pending) return;
+      clearTimeout(timer);
+      state = ctx.state;
+      mode = ['device','device-done','expired'].includes(state) ? 'device' : ['oauth','callback','oauth-done'].includes(state) ? 'oauth' : 'paste';
+      settings = pending ? settings : defaults();
+      expanded = state === 'settings';
+      deviceStart = !!pending?.start;
+      oauthThird = false;
+      rows = pending?.rows ?? (mode === 'paste' && state !== 'empty' ? parse(example()) : []);
+      job = pending?.job ?? [];
+      pending = null;
+      drawMethods();
+      area.replaceChildren();
+      if (mode !== 'paste') auth();
+      else if (['running','results'].includes(state)) {
+        if (!job.length) job = makeJob(valid(),true);
+        results();
+      } else paste();
+      window.scrollTo(0,0);
+    }
+  });
+})();
+</script>
+</body>
+</html>

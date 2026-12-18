@@ -1,0 +1,401 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>星枢 · 供给用量</title>
+<link rel="stylesheet" href="../shared/starpivot-b.css" />
+<script src="../shared/starpivot-b.js"></script>
+<style>
+  .pg-usage { container-type: inline-size; }
+  .pg-usage .sp-seg > button { padding-inline: 10px; }
+  .pg-usage .sp-select__value { text-align: left; }
+  .pg-vendor { width: 142px; }
+  .pg-vendors { width: 248px; }
+  .pg-vendors .sp-search { width: 100%; }
+  .pg-filters { margin-top: -4px; font-size: 12px; }
+  .pg-flow { display: grid; grid-template-columns: 1fr auto 1fr auto 1fr; align-items: center; margin-bottom: 10px; }
+  .pg-stage { display: flex; align-items: center; justify-content: center; gap: 9px; font-size: 12px; color: var(--sp-fg-2); }
+  .pg-stage b { font-size: 17px; color: var(--sp-fg); font-weight: 600; }
+  .pg-stage small { font-size: 12px; color: var(--sp-muted); }
+  .pg-total { border-bottom: 1px solid var(--sp-line); }
+  .pg-bills :is(th,td):last-child { text-align: right; }
+  .pg-blank { height: 40px; font-size: 12px; display: flex; align-items: center; justify-content: center; gap: 6px; }
+  .pg-log col:nth-child(1) { width: 12%; }
+  .pg-log col:nth-child(2) { width: 14%; }
+  .pg-log col:nth-child(3) { width: 12%; }
+  .pg-log col:nth-child(5) { width: 8%; }
+  .pg-log col:nth-child(n+6) { width: 6.5%; }
+  .pg-log col:nth-child(9) { width: 8%; }
+  .pg-log col:nth-child(10) { width: 7%; }
+  .pg-log .pg-platform { font-size: 11px; margin-right: 6px; }
+  .pg-usage .sp-metrics { grid-template-columns: .9fr 1.1fr repeat(4, 1fr); }
+  .pg-usage .sp-panel__foot { justify-content: flex-end; }
+  @container (max-width: 1100px) {
+    .pg-usage .sp-seg > button { padding-inline: 7px; }
+    .pg-usage .sp-metric { padding-inline: 10px; }
+    .pg-usage .sp-metrics { grid-template-columns: .80fr 1.18fr 1.06fr 1.06fr .92fr .98fr; }
+    .pg-log :is(th,td) { padding-inline: 8px; }
+    .pg-log col:nth-child(2) { width: 12%; }
+    .pg-log col:nth-child(3) { width: 11%; }
+  }
+  @container (max-width: 1360px) {
+    .pg-log .pg-full { display: none; }
+  }
+  @container (min-width: 1360.01px) {
+    .pg-log .pg-short { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="sp-review"></div>
+<div class="sp-viewport">
+<div class="sp-stage">
+<div class="sp-app" data-nav="usage">
+  <aside class="sp-side" aria-label="主菜单"></aside>
+  <div class="sp-main">
+    <header class="sp-topbar"></header>
+    <main class="sp-content pg-usage">
+      <div class="sp-page-head">
+        <div class="sp-page-head__main">
+          <h1 class="sp-page-title">供给用量</h1>
+          <p class="sp-page-desc">核对供给账号、请求消耗与结算进度</p>
+        </div>
+        <div class="sp-page-head__actions">
+          <span class="sp-updated" id="updated"></span>
+          <div class="sp-dropdown" id="dates">
+            <div class="sp-seg" data-sp-static role="group" aria-label="时间窗" id="presets"></div>
+            <section class="sp-pop sp-calendar" aria-label="自定义时间区间" id="calendar"></section>
+          </div>
+          <div class="sp-dropdown" id="vendors">
+            <button class="sp-select pg-vendor" data-sp-toggle aria-label="选择供应商" aria-expanded="false">
+              <span class="sp-select__value" id="selection"></span>
+              <svg class="sp-ic sp-select__caret"><use href="#i-chevron-down"/></svg>
+            </button>
+            <div class="sp-pop pg-vendors">
+              <div class="sp-pop__head">
+                <label class="sp-search"><svg class="sp-ic"><use href="#i-search"/></svg>
+                  <input class="sp-input" type="search" id="search" aria-label="搜索供应商" placeholder="搜索供应商名称或用户名" />
+                </label>
+              </div>
+              <div class="sp-menu sp-menu--scroll" id="options"></div>
+            </div>
+          </div>
+          <button class="sp-btn" id="refresh"><svg class="sp-ic"><use href="#i-refresh-cw"/></svg>刷新</button>
+        </div>
+      </div>
+      <div class="sp-row pg-filters" id="filters" hidden></div>
+      <section class="sp-metrics" id="metrics" aria-label="用量概览"></section>
+      <section class="sp-panel" aria-label="结算">
+        <div class="sp-panel__head"><span class="sp-panel__title">结算</span><span id="estimate"></span></div>
+        <div class="sp-panel__body pg-total" id="flow"></div>
+        <div id="bills"></div>
+      </section>
+      <section class="sp-panel" id="requests" aria-label="请求流水">
+        <div class="sp-panel__head">
+          <div class="sp-panel__head-main"><span class="sp-panel__title">请求流水</span><span class="sp-panel__meta" id="count"></span></div>
+          <span class="sp-panel__meta">北京时间 · 缓存列为读取量</span>
+        </div>
+        <div class="sp-table-wrap" id="ledger"></div>
+        <div class="sp-panel__foot" id="foot"></div>
+      </section>
+    </main>
+  </div>
+</div>
+</div>
+</div>
+<script>
+
+  const $ = id => document.getElementById(id);
+  const {int, compact, pct, usd} = SP.fmt;
+  const icon = SP.icon;
+  const pad = n => String(n).padStart(2, '0');
+  const day = 86400000;
+  const today = Date.UTC(2026,11,18);
+  const iso = t => new Date(t).toISOString().slice(0,10);
+  const now = today + (16*60+42)*60000;
+  const periods = {today:'今日', yesterday:'昨日', '1h':'近 1 小时', '6h':'近 6 小时', '7d':'近 7 天', '30d':'近 30 天', custom:'自定义'};
+  // 虚构账号分布：[名称、用户名、在池、可调度]。前四家为北辰及其下级。
+  const vendors = [
+    ['北辰数据','beichen',54,52], ['澄星工作室','chengxing',32,31], ['南风科技','nanfeng',24,23],
+    ['星河数据工作室','xinghe',29,27], ['云帆网络','yunfan',36,35], ['清川科技','qingchuan',21,20],
+    ['望舒数据','wangshu',19,18], ['青禾工作室','qinghe',27,26], ['远山网络','yuanshan',18,17],
+    ['松柏科技','songbai',26,26], ['海棠工作室','haitang',15,14], ['晓岚数据','xiaolan',22,21],
+    ['晨曦网络','chenxi',13,13], ['观澜科技','guanlan',16,16],
+  ];
+  const models = ['gemini-3-pro-preview','claude-sonnet-4-5','gemini-2.5-flash','gemini-2.5-pro','claude-opus-4-1','gemini-3-flash','claude-haiku-4-5'];
+  const sum = a => a.reduce((s,v) => s+v,0);
+  const available = () => vendors.map((_,i)=>i).filter(i => role==='admin' || (role==='agent' ? i<4 : i===2));
+  let role, preset, range, vendor, page, limit, empty, loading, refreshTimer;
+
+  // 与大屏同窗的请求数、失败数。自定义日期按自然日累计。
+  const daily = [292420,328300,317520,369330,412150,354200,402640,315270,350410,372920,401800,453310,480810,447400,534380,512610,524130,578210,561500,624600,665420,694720,757840,906700,929470,991200,985300,1024510,1010600,708330];
+  const rates = [11,10,9,9,10,12,13,12,14,16,34,18,13,12,11,13,12];
+  function windowData() {
+    if (preset==='1h') return [73580,1046,now-3600000,now];
+    if (preset==='6h') return [389180,4876,now-21600000,now];
+    const [start,end] = preset==='custom' ? range : preset==='yesterday' ? [today-day,today-day] :
+      [today-({'7d':6,'30d':29}[preset]||0)*day,today];
+    let total=0, failed=0;
+    for(let t=start;t<=end;t+=day) {
+      const i = 29-(today-t)/day;
+      const n = daily[i] ?? 281000;
+      total+=n;
+      failed+=i===29 ? 10365 : i===28 ? 13402 : Math.round(n*(rates[i%rates.length]||12)/1000);
+    }
+    return [total,failed,start,Math.min(now,end+day)];
+  }
+  function snapshot() {
+    const ids = vendor===null ? available() : [vendor];
+    const accounts = sum(ids.map(i=>vendors[i][2]));
+    const ready = sum(ids.map(i=>vendors[i][3]));
+    const [volume,errors,start,end] = windowData();
+    const total = empty ? 0 : Math.round(volume*accounts/352);
+    const failed = empty ? 0 : Math.round(errors*accounts/352);
+    const input = total*1280, output = total*342, read = total*810, write = total*128;
+    // 金额样例用万分之一美元，汇总和分摊先用整数，再转为界面金额。
+    const original = Math.round(total*18423699/708330);
+    const settlement = Math.round(original*0.75);
+    const live = end>today;
+    const short = preset==='1h'||preset==='6h';
+    const paid = short ? 0 : Math.round(settlement*(live ? 0.24 : 0.78)/100)*100;
+    const settling = short ? 0 : Math.round(settlement*(live ? 0.28 : 0.16)/100)*100;
+    const amounts = [settlement-paid-settling,settling,paid];
+    return {ids,accounts,ready,total,failed,input,output,read,write,original,settlement,live,amounts,start,end};
+  }
+
+  const tip = (text,details) => `<span data-sp-tip="${details}">${text}</span>`;
+  const money = n => tip(usd(n/10000),'$'+(n/10000).toLocaleString('en-US',{minimumFractionDigits:4,maximumFractionDigits:4}));
+  const small = n => tip(compact(n),int(n));
+  const skel = width => `<span class="sp-skel sp-skel--text" style="width:${width}%"></span>`;
+  function metrics(d) {
+    const cells = [
+      ['供给账号就绪数',int(d.ready),`账号总数 <b>${int(d.accounts)}</b>`],
+      ['请求数',int(d.total),`成功 <b>${int(d.total-d.failed)}</b>　失败 <b>${int(d.failed)}</b>`],
+      ['Token 总用量',small(d.input+d.output),`输入 <b>${small(d.input)}</b>　输出 <b>${small(d.output)}</b>`],
+      ['缓存命中率',d.total ? pct(d.read,d.read+d.input,2) : '—',`读取 <b>${small(d.read)}</b>　写入 <b>${small(d.write)}</b>`],
+      ['原价金额',money(d.original),'按上游标准费率折算'],
+      ['结算金额',money(d.settlement),'按供应商结算比例计价'],
+    ];
+    $('metrics').innerHTML=cells.map(([label,value,sub])=>`<div class="sp-metric">
+      <span class="sp-metric__label">${label}</span>
+      <div class="sp-metric__value">${loading?'<span class="sp-skel sp-skel--value"></span>':value}</div>
+      <span class="sp-metric__sub">${loading?skel(85):sub}</span></div>`).join('');
+  }
+
+  function settlementPanel(d) {
+    $('estimate').innerHTML=loading ? '<span class="sp-panel__meta">加载中</span>' :
+      d.live ? '<span class="sp-tag sp-tag--warn">含实时估算</span>' : '<span class="sp-tag sp-tag--ok">已定稿</span>';
+    const colors=['warn','accent','ok'], stages=['pending','settling','paid'];
+    const label = i=>SP.label('settle',stages[i]);
+    const share = n=>d.settlement?pct(n,d.settlement,1):'—';
+    const flow=d.amounts.map((n,i)=>`<div class="pg-stage">
+      <i class="sp-sw sp-c-${colors[i]}"></i>${label(i)}
+      ${loading?skel(32):`<b class="num">${money(n)}</b><small class="num">${share(n)}</small>`}</div>`).join(icon('arrow-right','sp-text-muted'));
+    const bars = d.amounts.map((n,i)=>n?`<i class="sp-c-${colors[i]}" style="flex:${n}" data-sp-tip="${label(i)} ${usd(n/10000)} · ${share(n)}"></i>`:'').join('');
+    $('flow').innerHTML=`<div class="pg-flow">${flow}</div>${loading?skel(100):`<div class="sp-stack">${bars}</div>`}`;
+    const date=iso(d.end-1);
+    // 未出单的部分保留在待结算中。
+    const rows=[1,2].filter(i=>d.amounts[i]).map(i=>{
+      const no=`JS-${date.replaceAll('-','')}-${i===1?'002':'001'}`;
+      return `<tr><td class="mono" title="${no}">${no}</td><td>${SP.tag('settle',stages[i])}</td>
+        <td class="is-num">${money(d.amounts[i])}</td><td class="num">${date} ${i===1?'16:00:00':'08:00:00'}</td></tr>`;
+    });
+    $('bills').innerHTML=!loading && !rows.length ?
+      `<div class="pg-blank sp-text-muted">${icon('files','sp-ic--sm')}该时间窗暂无结算单</div>` :
+      `<table class="sp-table pg-bills" aria-label="结算单"><colgroup><col style="width:32%"><col><col><col style="width:28%"></colgroup>
+      <thead><tr><th>结算单号 / 周期</th><th>状态</th><th class="is-num">金额</th><th>创建时间</th></tr></thead>
+      <tbody>${loading?skeletonRows(2,4):rows.join('')}</tbody></table>`;
+  }
+
+  function skeletonRows(n,cols) {
+    return Array.from({length:n},(_,r)=>`<tr>${Array.from({length:cols},(_,c)=>`<td>${skel(52+(c*7+r*19)%36)}</td>`).join('')}</tr>`).join('');
+  }
+  const columns=['请求时间','账号','供应商','模型','状态','输入','输出','缓存','耗时','原价'];
+  const aliases=['星河','北辰','清川','云帆','南风','望舒','松柏','海棠','晨曦','远山','晓岚','青禾'];
+  function requestRow(d,i) {
+    const id=d.ids[(i*3+1)%d.ids.length], supplier=vendors[id][0];
+    const seq=sum(vendors.slice(0,id).map(v=>v[2]))+1+(i*7+8)%vendors[id][2];
+    const region=seq%7===0?'华北':seq%2?'华东':'华南';
+    const name=`${aliases[(seq-1)%12]}-${region}-${String(seq).padStart(3,'0')}`;
+    const model=models[(i*2+Math.floor(i/5))%models.length];
+    const time=new Date(d.end-1-(d.end-d.start-1)*i/d.total).toISOString().slice(0,19).replace('T',' ');
+    const state=i%83===3?'failed':i%173===8?'timeout':'success';
+    const success=state==='success';
+    const input=success?320+(i*1327+1062)%4180:0;
+    const output=success?64+(i*503+257)%1350:0;
+    const cache=success && i%4!==2?1080+(i*2773+113)%8390:0;
+    const ms=state==='timeout'?30000:i%9===5?6832:416+(i*839+720)%3840;
+    const cost=success?Math.round((input+output*3+cache/10)*[.015,.03,.003,.012,.06,.005,.008][models.indexOf(model)]):0;
+    return `<tr>
+      <td class="num" title="${time} 北京时间">${time.slice(5)}</td>
+      <td title="${name}">${name}</td><td title="${supplier}">${supplier}</td>
+      <td title="Antigravity / ${model}"><span class="sp-text-muted pg-platform"><span class="pg-short">AG</span><span class="pg-full">Antigravity</span></span><span class="mono">${model}</span></td>
+      <td>${SP.tag('request',state)}</td>
+      ${[input,output,cache].map(n=>`<td class="is-num">${small(n)}</td>`).join('')}
+      <td class="is-num${ms>5000?' sp-text-warn':''}" data-sp-tip="${int(ms)} 毫秒">${ms>=1000?(ms/1000).toFixed(2)+' s':ms+' ms'}</td>
+      <td class="is-num">${money(cost)}</td></tr>`;
+  }
+
+  function pagination(total) {
+    const pages=Math.ceil(total/limit);
+    const button=(n,label,aria)=>`<button class="sp-page-btn${n===page?' is-active':''}" data-page="${n}"
+      ${n===page?'aria-current="page"':''} ${aria?`aria-label="${aria}"`:''} ${n<1||n>pages?'disabled':''}>${label}</button>`;
+    const nums=Array.from(new Set([1,...Array.from({length:5},(_,i)=>Math.max(1,Math.min(page-2,pages-4))+i),pages])).filter(n=>n<=pages);
+    return `<div class="sp-pagination"><span class="sp-pagination__total">共 <b>${int(total)}</b> 条</span>
+      <div class="sp-dropdown"><button class="sp-select sp-select--sm" data-sp-toggle>${limit} 条/页 ${icon('chevron-down','sp-select__caret')}</button>
+      <div class="sp-pop sp-menu sp-pop--up">${[20,50,100].map(n=>`<button class="sp-menu__item${n===limit?' is-checked':''}" data-size="${n}">${n} 条/页</button>`).join('')}</div></div>
+      ${button(page-1,icon('chevron-left'),'上一页')}
+      ${nums.map((n,i)=>(n-nums[i-1]>1?'<span class="sp-page-ellipsis">…</span>':'')+button(n,n)).join('')}
+      ${button(page+1,icon('chevron-right'),'下一页')}</div>`;
+  }
+  function ledger(d) {
+    $('count').textContent=loading?'加载中':`共 ${int(d.total)} 条`;
+    const start=(page-1)*limit;
+    const rows=loading?skeletonRows(10,10):d.total?
+      Array.from({length:Math.min(limit,d.total-start)},(_,i)=>requestRow(d,start+i)).join(''):
+      `<tr class="sp-table__empty"><td colspan="10"><div class="sp-empty">
+        <span class="sp-empty__icon">${icon('inbox')}</span>
+        <div class="sp-empty__title">该时间窗暂无请求流水</div>
+        <div class="sp-empty__desc">可扩大时间范围，查看更早的请求。</div>
+        <div class="sp-empty__actions"><button class="sp-btn sp-btn--sm" data-period="7d">查看近 7 天</button></div>
+      </div></td></tr>`;
+    $('ledger').innerHTML=`<table class="sp-table pg-log" aria-label="请求流水">
+      <colgroup>${'<col>'.repeat(10)}</colgroup>
+      <thead><tr>${columns.map((s,i)=>`<th ${i>=5?'class="is-num"':''} ${i===8?'data-sp-tip="超过 5 秒标为慢请求"':''}>${s}</th>`).join('')}</tr></thead>
+      <tbody>${rows}</tbody></table>`;
+    $('foot').hidden=loading||!d.total;
+    $('foot').innerHTML=$('foot').hidden?'':pagination(d.total);
+  }
+
+  function renderOptions() {
+    const q=$('search').value.trim().toLowerCase();
+    const choices=available().filter(i=>vendors[i][0].includes(q)||vendors[i][1].includes(q));
+    if(!q) choices.unshift(null);
+    $('options').innerHTML=choices.map(i=>{
+      const label=i===null?(role==='admin'?'全部供应商':'本人及下级'):vendors[i][0];
+      const hint=i===null?'':i===0&&role==='agent'?'本人':vendors[i][1];
+      return `<button class="sp-menu__item${vendor===i?' is-checked':''}" data-vendor="${i??''}">
+        <span class="sp-menu__text">${label}</span><span class="sp-menu__hint">${hint}</span>${vendor===i?icon('check','sp-menu__check'):''}</button>`;
+    }).join('')||'<div class="pg-blank sp-text-muted">未找到匹配的供应商</div>';
+    $('options').scrollTop=0;
+  }
+  const openCalendar = SP.dateRange($('calendar'), today, dates => {
+    range = dates;
+    preset = 'custom';
+    query();
+  });
+  function render() {
+    const d=snapshot();
+    document.querySelector('.pg-usage').setAttribute('aria-busy',loading);
+    $('updated').textContent=loading?'正在加载…':'16:42 更新';
+    $('refresh').disabled=loading;
+    $('presets').innerHTML=Object.entries(periods).map(([key,text])=>
+      `<button data-period="${key}" aria-pressed="${key===preset}" ${loading?'disabled':''}
+        ${key==='custom'?'data-sp-toggle aria-expanded="false"':''}>${text}${key==='custom'?icon('calendar','sp-ic--xs'):''}</button>`).join('');
+    $('vendors').hidden=role==='supplier';
+    $('vendors').querySelector('button').disabled=loading;
+    $('selection').textContent=vendor===null?(role==='admin'?'全部供应商':'本人及下级'):vendors[vendor][0];
+    const chip=(label,kind)=>`<span class="sp-chip">${label}<button class="sp-chip__close" data-clear="${kind}" aria-label="移除${kind==='vendor'?'供应商':'时间'}筛选">${icon('x')}</button></span>`;
+    $('filters').innerHTML=(vendor===null?'':chip('供应商：'+vendors[vendor][0],'vendor'))+
+      (preset==='custom'?chip(`${iso(range[0])} 至 ${iso(range[1])}`,'range'):'');
+    $('filters').hidden=!$('filters').childElementCount;
+    metrics(d);
+    settlementPanel(d);
+    ledger(d);
+    SP.fit();
+  }
+  function query() {
+    page=1;
+    empty=false;
+    SP.dropdown('dates',false);
+    SP.dropdown('vendors',false);
+    render();
+  }
+  $('search').addEventListener('input',renderOptions);
+  $('search').addEventListener('keydown',e=>{
+    if(e.key==='Enter'&&!e.isComposing) $('options').querySelector('button')?.click();
+  });
+  document.querySelector('.pg-usage').addEventListener('click',e=>{
+    const btn=e.target.closest('button');
+    if(!btn||loading) return;
+    const data=btn.dataset;
+    if(data.period==='custom'){
+      // 复用共享下拉的外部点击和 Esc 收起行为。
+      e.stopPropagation();
+      if($('dates').classList.contains('is-open')) SP.dropdown('dates',false);
+      else openCalendar(range);
+    } else if(data.period) {
+      preset=data.period;
+      query();
+    } else if(btn.classList.contains('pg-vendor')) {
+      $('search').value='';
+      renderOptions();
+      requestAnimationFrame(()=>{if($('vendors').classList.contains('is-open')) $('search').focus()});
+    } else if('vendor' in data||data.clear) {
+      if(data.clear==='range') preset='today';
+      else {
+        vendor=data.vendor?Number(data.vendor):null;
+        const url=new URL(location.href);
+        if(url.searchParams.has('vendor_id')) {
+          if(vendor===null) url.searchParams.delete('vendor_id');
+          else url.searchParams.set('vendor_id',vendors[vendor][1]);
+          history.replaceState(null,'',url);
+        }
+      }
+      query();
+    } else if(data.page||data.size) {
+      if(data.size) limit=Number(data.size);
+      page=Number(data.page||1);
+      ledger(snapshot());
+      SP.fit();
+      $('requests').scrollIntoView({block:'start'});
+    } else if(btn.id==='refresh') {
+      loading=true;
+      render();
+      refreshTimer=setTimeout(()=>{
+        loading=false;
+        render();
+        SP.toast('success','已刷新供给用量');
+      },550);
+    }
+  });
+  let previous;
+  SP.review({
+    title:'供给用量',
+    roles:[{id:'admin',label:'管理员'},{id:'agent',label:'总代理'},{id:'supplier',label:'子供应商'}],
+    states:[
+      {id:'default',label:'今日'},{id:'history',label:'昨日'},{id:'vendor',label:'供应商筛选'},
+      {id:'custom',label:'自定义区间'},{id:'empty',label:'流水为空'},{id:'loading',label:'加载中'},
+    ],
+    onChange(ctx) {
+      // 单独切换配色或宽度时保留正在核对的筛选条件、页码和日期草稿。
+      const sameScene=previous && previous.role===ctx.role && previous.state===ctx.state;
+      const resize=sameScene && (previous.width!==ctx.width || previous.theme!==ctx.theme);
+      previous=ctx;
+      if(resize) {
+        if(ctx.state==='custom' && preset!=='custom') SP.dropdown('dates',true);
+        return;
+      }
+      clearTimeout(refreshTimer);
+      role=ctx.role;
+      empty=ctx.state==='empty';
+      loading=ctx.state==='loading';
+      preset=ctx.state==='history'?'yesterday':empty?'1h':'today';
+      range=[today-7*day,today-day];
+      vendor=ctx.state==='vendor'&&role!=='supplier'?1:null;
+      const id=new URLSearchParams(location.search).get('vendor_id');
+      if(ctx.first&&role!=='supplier'&&id) {
+        const index=available().find(i=>vendors[i][1]===id||String(i+1)===id);
+        if(index!==undefined) vendor=index;
+      }
+      page=1;
+      limit=20;
+      render();
+      if(ctx.state==='custom') openCalendar(range);
+    },
+  });
+
+</script>
+</body>
+</html>

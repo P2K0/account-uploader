@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>星枢 · 个人中心</title>
+<link rel="stylesheet" href="../shared/starpivot-b.css">
+<script src="../shared/starpivot-b.js"></script>
+<style>
+.pg-layout { display: grid; grid-template-columns: 280px minmax(0, 800px); gap: var(--sp-gap); align-items: start; }
+.pg-identity { display: grid; justify-items: center; gap: 8px; padding: 24px 14px 20px; text-align: center; }
+.pg-identity img { border-radius: var(--sp-r-round); object-fit: cover; border: 1px solid var(--sp-line); }
+.pg-name { max-width: 240px; font-size: 16px; font-weight: 600; }
+.pg-facts { border-top: 1px solid var(--sp-line); margin: 0 14px; padding: 14px 0; display: grid; gap: 12px; }
+.pg-facts div { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.pg-facts dt { color: var(--sp-muted); font-size: 12px; flex: none; }
+.pg-facts dd { margin: 0; }
+.pg-edit { padding: 20px; }
+.pg-layout { --sp-tabs-inset: 20px; }
+.pg-password { max-width: 440px; }
+.pg-edit .sp-form__actions { justify-content: flex-start; margin-top: 4px; }
+@media (max-width: 980px) { .pg-layout { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="sp-review"></div>
+<div class="sp-viewport"><div class="sp-stage">
+<div class="sp-app" data-crumb="个人中心">
+  <aside class="sp-side" aria-label="主菜单"></aside>
+  <div class="sp-main">
+    <header class="sp-topbar"></header>
+    <main class="sp-content">
+      <div class="sp-page-head">
+        <div class="sp-page-head__main">
+          <h1 class="sp-page-title">个人中心</h1>
+          <p class="sp-page-desc">查看当前账号的身份和权限，更新个人资料或修改登录密码。</p>
+        </div>
+        <div class="sp-page-head__actions"><span class="sp-updated">16:42 更新</span></div>
+      </div>
+      <div class="pg-layout">
+        <section class="sp-panel" aria-label="当前身份">
+          <header class="pg-identity">
+            <img id="portrait" src="../../../apps/admin/public/avatar.png" width="64" height="64" alt="当前头像">
+            <span class="pg-name sp-truncate" id="displayName"></span>
+            <div class="sp-row">
+              <span class="sp-text-fg2" id="role"></span>
+              <span class="sp-tag sp-tag--outline" id="tier" data-sp-role="vendor supplier">总代理</span>
+            </div>
+          </header>
+          <dl class="pg-facts">
+            <div><dt>用户名</dt><dd class="mono sp-truncate" id="account"></dd></div>
+            <div><dt>下级供应商</dt><dd id="manage">可管理</dd></div>
+            <div><dt>本次登录</dt><dd class="num"><time datetime="2026-12-18T09:26:00+08:00">2026-12-18 09:26</time></dd></div>
+          </dl>
+        </section>
+        <section class="sp-panel" aria-label="账号设置">
+          <div class="sp-tabs sp-tabs--panel" role="group" aria-label="设置项目">
+            <button type="button" class="sp-tab" data-tab="basic" aria-controls="basic">基本设置</button>
+            <button type="button" class="sp-tab" data-tab="password" aria-controls="password">修改密码</button>
+          </div>
+          <div class="pg-edit">
+            <form id="basic" class="sp-form sp-form--cols-2" autocomplete="off">
+              <label class="sp-field"><span class="sp-field__label">姓名 / 昵称</span>
+                <input class="sp-input" id="nickname" placeholder="请输入姓名或昵称">
+              </label>
+              <label class="sp-field"><span class="sp-field__label">用户名</span>
+                <input class="sp-input" id="username" disabled>
+              </label>
+              <label class="sp-field sp-form__full"><span class="sp-field__label">头像地址</span>
+                <input class="sp-input mono" id="avatar" placeholder="/avatar.png" aria-describedby="hint">
+                <span class="sp-field__help" id="hint" aria-live="polite"></span>
+              </label>
+              <label class="sp-field sp-form__full"><span class="sp-field__label">个人简介</span>
+                <textarea class="sp-textarea" id="intro" rows="4" placeholder="简单介绍一下自己"></textarea>
+              </label>
+              <div class="sp-form__actions sp-form__full"><button class="sp-btn sp-btn--primary">保存资料</button></div>
+            </form>
+            <form id="password" class="sp-form pg-password" novalidate autocomplete="off" hidden></form>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+  <img id="logo" src="../../../apps/admin/public/logo.svg" alt="" hidden>
+</div>
+</div></div>
+<script>
+const byId = id => document.getElementById(id);
+const basic = byId('basic'), password = byId('password');
+const avatar = byId('avatar'), portrait = byId('portrait');
+const assets = new Map([['/avatar.png', portrait.src], ['/logo.svg', byId('logo').src]]);
+function preview() {
+  const value = avatar.value.trim();
+  const embedded = /^data:image\/(png|jpeg|webp|gif);base64,[a-z0-9+/]+=*$/i.test(value);
+  const url = embedded ? value : assets.get(value);
+  portrait.src = url || assets.get('/avatar.png');
+  byId('hint').textContent = !url && value
+    ? '预览中没有此本地图片，已显示默认头像。'
+    : '输入本地图片路径后，左侧实时预览。留空使用默认头像。';
+}
+portrait.onerror = () => {
+  if (portrait.src !== assets.get('/avatar.png')) portrait.src = assets.get('/avatar.png');
+  byId('hint').textContent = '图片无法加载，已显示默认头像。';
+};
+avatar.oninput = preview;
+function showName(name) {
+  byId('displayName').title = byId('displayName').textContent = name || byId('username').value;
+}
+basic.onsubmit = event => {
+  event.preventDefault();
+  showName(byId('nickname').value.trim());
+  if (portrait.src === assets.get('/avatar.png')) avatar.value = '/avatar.png';
+  preview();
+  SP.clearToasts();
+  SP.toast('success', '个人资料已保存');
+};
+basic.oninput = () => SP.clearToasts();
+
+const fields = [['old', '旧密码'], ['next', '新密码'], ['confirm', '确认密码']];
+const strength = '<div class="sp-row sp-field__help" id="rule">' +
+  '<span class="sp-strength" aria-hidden="true"><i></i><i></i><i></i></span>' +
+  '<span id="level" aria-live="polite"></span><span>· 至少 6 位</span></div>';
+for (const [id, label] of fields) {
+  password.insertAdjacentHTML('beforeend',
+    '<div class="sp-field"><label class="sp-field__label is-required" for="'+id+'">'+label+'</label>' +
+    '<input id="'+id+'" class="sp-input" type="password" required placeholder="'+
+      (id === 'confirm' ? '请再次输入新密码' : '请输入'+label)+'" aria-describedby="'+
+      (id === 'next' ? 'rule ' : '')+id+'Error">' +
+    (id === 'next' ? strength : '') +
+    '<span class="sp-field__error" id="'+id+'Error" role="alert" hidden></span></div>');
+}
+password.insertAdjacentHTML('beforeend','<div class="sp-form__actions"><button class="sp-btn sp-btn--primary">修改密码</button></div>');
+function rate() {
+  const value = byId('next').value;
+  const kinds = [/[a-z]/, /[A-Z]/, /[0-9]/, /[^a-zA-Z0-9]/].filter(re => re.test(value)).length;
+  const score = !value ? 0 : value.length < 6 || kinds < 2 ? 1 : value.length >= 10 && kinds >= 3 ? 3 : 2;
+  byId('level').textContent = ['密码强度待评估', '强度弱', '强度中等', '强度高'][score];
+  const tone = ['muted', 'bad', 'warn', 'ok'][score];
+  byId('level').className = 'sp-text-' + tone;
+  document.querySelectorAll('.sp-strength i').forEach((bar, index) => {
+    bar.className = index < score ? 'is-active sp-c-' + tone : '';
+  });
+}
+function validate(id, required) {
+  const field = byId(id), error = byId(id+'Error');
+  let message = '';
+  if (required && !field.value) message = {old:'请输入旧密码',next:'请输入新密码',confirm:'请再次输入新密码'}[id];
+  else if (id === 'next' && field.value && field.value.length < 6) message = '新密码长度不能少于 6 位';
+  else if (id === 'confirm' && field.value && field.value !== byId('next').value) message = '两次输入的密码不一致';
+  error.hidden = !message;
+  error.textContent = message;
+  field.classList.toggle('is-error', !!message);
+  field.setAttribute('aria-invalid', String(!!message));
+  return !message;
+}
+password.oninput = ({target}) => {
+  SP.clearToasts();
+  validate(target.id, false);
+  if (target.id === 'next') { rate(); validate('confirm', false); }
+};
+password.addEventListener('focusout', ({target}) => {
+  if (target.matches('input')) validate(target.id, true);
+});
+function resetPassword(example = false) {
+  password.reset();
+  if (example) {
+    byId('old').value = '••••••••';
+    byId('next').value = '••••••12';
+    byId('confirm').value = '••••••1';
+  }
+  rate();
+  fields.forEach(([id]) => validate(id, false));
+}
+password.onsubmit = event => {
+  event.preventDefault();
+  const errors = fields.filter(([id]) => !validate(id, true));
+  if (errors.length) return byId(errors[0][0]).focus();
+  resetPassword();
+  SP.toast('success', '密码修改成功');
+};
+function selectTab(tab) {
+  SP.clearToasts();
+  basic.hidden = tab !== 'basic';
+  password.hidden = !basic.hidden;
+  if (password.hidden) resetPassword();
+  document.querySelectorAll('[data-tab]').forEach(button => {
+    const active = button.dataset.tab === tab;
+    button.classList.toggle('is-active', active);
+    button.setAttribute('aria-pressed', String(active));
+  });
+}
+document.querySelectorAll('[data-tab]').forEach(button => button.onclick = () => selectTab(button.dataset.tab));
+let activeExample;
+document.querySelector('.sp-review').addEventListener('click', event => {
+  if (event.target.closest('[data-rv="state"] button')) activeExample = null;
+});
+SP.review({
+    roles: SP.poolRoles,
+  title: '个人中心',
+  states: [
+    {id:'default', label:'基本设置'}, {id:'saved', label:'保存成功'}, {id:'invalid', label:'密码校验出错'}
+  ],
+  onChange({role, shellRole, state}) {
+    if (activeExample !== role + state) {
+      activeExample = role + state;
+      const user = SP.ROLES[shellRole];
+      byId('username').value = byId('account').title = byId('account').textContent = user.account;
+      byId('role').textContent = user.upstreamRole;
+      byId('tier').textContent = user.label;
+      byId('manage').textContent = role === 'supplier' ? '不可管理' : '可管理';
+      byId('nickname').value = user.name;
+      showName(user.name);
+      byId('intro').value = state === 'saved' ? (role === 'admin' ? '负责号池运营与日常巡检。' : '负责' + user.name + '的账号交付。') : '';
+      avatar.value = '/avatar.png';
+      preview();
+      selectTab(state === 'invalid' ? 'password' : 'basic');
+      if (state === 'invalid') resetPassword(true);
+    }
+    if (state === 'saved' && !basic.hidden) SP.toast('success', '个人资料已保存', {duration:0});
+  }
+});
+</script>
+</body>
+</html>

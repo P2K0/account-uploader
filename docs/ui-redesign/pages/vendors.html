@@ -1,0 +1,516 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>星枢 · 下级供应商</title>
+
+<link rel="stylesheet" href="../shared/starpivot-b.css" />
+<script src="../shared/starpivot-b.js"></script>
+<style>
+  .pg-vendors { container-type: inline-size; }
+  .pg-vendors .sp-seg > button { padding-inline: 10px; }
+  .pg-vendors .sp-metrics { grid-template-columns: .91fr 1fr 1fr 1.12fr 1.24fr; }
+  .pg-vendors .sp-panel__foot { justify-content: flex-end; }
+  .pg-vendors .sp-table { --sp-h-row: 46px; }
+  .pg-vendors .sp-search input { padding-right: 30px; }
+  .pg-vendors .sp-filterbar .sp-select { max-width: 204px; }
+  .pg-vendors .sp-filterbar .sp-menu { max-width: 260px; max-height: 280px; overflow: auto; }
+  .pg-vendors .sp-filterbar .sp-menu__text { overflow: hidden; text-overflow: ellipsis; }
+  .pg-vendors .sp-row-actions a { text-decoration: none; }
+  .pg-vendors .sp-row-actions a:hover { text-decoration: underline; }
+  @container (max-width: 1100px) {
+    .pg-vendors .sp-seg > button { padding-inline: 7px; }
+    .pg-vendors .sp-metric { padding-inline: 12px; }
+  }
+  .pg-switch { height: var(--sp-h-ctl); }
+</style>
+</head>
+<body>
+
+<div class="sp-review"></div>
+
+<div class="sp-viewport sp-viewport--sticky">
+<div class="sp-stage">
+<div class="sp-app" data-nav="vendors">
+
+  <aside class="sp-side" aria-label="主菜单"></aside>
+
+  <div class="sp-main">
+    <header class="sp-topbar"></header>
+
+    <main class="sp-content pg-vendors">
+      <div class="sp-page-head">
+        <div class="sp-page-head__main">
+          <h1 class="sp-page-title">下级供应商</h1>
+          <p class="sp-page-desc" id="desc"></p>
+        </div>
+        <div class="sp-page-head__actions">
+          <span class="sp-updated" id="updated"></span>
+          <div class="sp-dropdown" id="dates">
+            <div class="sp-seg" data-sp-static role="group" aria-label="时间窗" id="presets"></div>
+            <section class="sp-pop sp-calendar" aria-label="自定义时间区间" id="calendar"></section>
+          </div>
+          <div class="sp-dropdown">
+            <button class="sp-btn" id="export" data-sp-toggle><svg class="sp-ic"><use href="#i-download"/></svg>导出<svg class="sp-ic sp-btn__caret"><use href="#i-chevron-down"/></svg></button>
+            <div class="sp-pop sp-menu">
+              <button class="sp-menu__item" data-export="summary">导出汇总 CSV</button>
+              <button class="sp-menu__item" data-export="account-daily">导出账号日 CSV</button>
+            </div>
+          </div>
+          <button class="sp-btn sp-btn--primary" id="create" data-action="create" hidden><svg class="sp-ic"><use href="#i-plus"/></svg>新增下级供应商</button>
+        </div>
+      </div>
+      <div class="sp-alert sp-alert--info" id="notice" hidden><svg class="sp-ic"><use href="#i-info"/></svg><span class="sp-alert__body">当前账号仅可查看数据，不能新增或修改下级供应商</span></div>
+      <section class="sp-metrics" id="metrics" aria-label="供应商概览"></section>
+      <section class="sp-panel" aria-label="供应商列表">
+        <div class="sp-filterbar">
+          <div class="sp-search">
+            <svg class="sp-ic"><use href="#i-search"/></svg>
+            <input id="search" class="sp-input" placeholder="搜索名称 / 登录名" aria-label="搜索名称或登录名">
+            <button class="sp-icon-btn sp-icon-btn--sm sp-search__clear" id="clear" aria-label="清空搜索" hidden><svg class="sp-ic"><use href="#i-x"/></svg></button>
+          </div>
+          <div class="sp-dropdown" id="teams" data-sp-select hidden></div>
+          <span id="interval" class="sp-chip" hidden></span>
+          <div class="sp-filterbar__right"><span class="sp-filterbar__count" id="count" aria-live="polite"></span></div>
+        </div>
+        <div class="sp-table-wrap"><table class="sp-table" id="vendors" aria-label="下级供应商"></table></div>
+        <div class="sp-panel__foot" id="foot"></div>
+      </section>
+      <div class="sp-batchbar-dock" data-sp-batch="vendors" hidden>
+        <div class="sp-batchbar">
+          <span class="sp-batchbar__count">已选 <b data-sp-batch-count>0</b> 项</span>
+          <button class="sp-link sp-link--muted" data-sp-batch-clear>取消选择</button>
+          <span class="sp-batchbar__sep"></span>
+          <button class="sp-btn sp-btn--sm" data-action="batch">批量设置结算比例</button>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <div class="sp-overlay" id="modal" hidden></div>
+</div>
+</div>
+</div>
+
+
+<script>
+(() => {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const {int, compact, usd} = SP.fmt;
+  const icon = SP.icon;
+  const day = 86400000, today = Date.UTC(2026,11,18);
+  const iso = t => new Date(t).toISOString().slice(0,10);
+  const periods = {today:'今日', yesterday:'昨日', '7d':'近 7 天', '30d':'近 30 天', this_month:'本月', last_month:'上月', custom:'自定义'};
+  // 与供给用量设计稿共用同一组虚构数据。示例按直供归属拆分，避免重复合计。
+  const daily = [292420,328300,317520,369330,412150,354200,402640,315270,350410,372920,401800,453310,480810,447400,534380,512610,524130,578210,561500,624600,665420,694720,757840,906700,929470,991200,985300,1024510,1010600,708330];
+  const openCalendar = SP.dateRange($('calendar'), today, dates => {
+    range = dates;
+    preset = 'custom';
+    query();
+  });
+
+  function pagination(total) {
+    const pages=Math.ceil(total/limit);
+    const button=(n,label,aria)=>`<button class="sp-page-btn${n===page?' is-active':''}" data-page="${n}"
+      ${n===page?'aria-current="page"':''} ${aria?`aria-label="${aria}"`:''} ${n<1||n>pages?'disabled':''}>${label}</button>`;
+    const nums=Array.from(new Set([1,...Array.from({length:5},(_,i)=>Math.max(1,Math.min(page-2,pages-4))+i),pages])).filter(n=>n<=pages);
+    return `<div class="sp-pagination"><span class="sp-pagination__total">共 <b>${int(total)}</b> 条</span>
+      <div class="sp-dropdown"><button class="sp-select sp-select--sm" data-sp-toggle>${limit} 条/页 ${icon('chevron-down','sp-select__caret')}</button>
+      <div class="sp-pop sp-menu sp-pop--up">${[20,50,100].map(n=>`<button class="sp-menu__item${n===limit?' is-checked':''}" data-size="${n}">${n} 条/页</button>`).join('')}</div></div>
+      ${button(page-1,icon('chevron-left'),'上一页')}
+      ${nums.map((n,i)=>(n-nums[i-1]>1?'<span class="sp-page-ellipsis">…</span>':'')+button(n,n)).join('')}
+      ${button(page+1,icon('chevron-right'),'下一页')}</div>`;
+  }
+
+
+  const seed = [
+    // 名称、示例 ID 兼登录名、账号数、层级、比例、所属团队下标
+    ['北辰数据','beichen',54,'agent',80,0],
+    ['澄星工作室','chengxing',32,'standard',72.5,0],
+    ['南风科技','nanfeng',24,'standard',70,0],
+    ['星河数据工作室','xinghe',29,'manager',75,0],
+    ['云帆网络','yunfan',36,'agent',85,4],
+    ['清川科技','qingchuan',21,'manager',78,4],
+    ['望舒数据','wangshu',19,'standard',70,4],
+    ['青禾工作室','qinghe',27,'manager',75,4],
+    ['远山网络','yuanshan',18,'standard',70,4],
+    ['松柏科技','songbai',26,'agent',80,9],
+    ['海棠工作室','haitang',15,'standard',67.5,9],
+    ['晓岚数据','xiaolan',22,'manager',75,9],
+    ['晨曦网络','chenxi',13,'standard',65,9],
+    ['观澜科技','guanlan',16,'standard',70,9]
+  ];
+  const escapeText = text => String(text).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
+  let scene, admin, writable, loading, rows, team, page, limit, sort, preset, range;
+  const selected = () => Array.from(document.querySelectorAll('#vendors [data-sp-check]:checked'), box=>rows.find(r=>r.id===box.value));
+  const skel = width => `<span class="sp-skel sp-skel--text" style="width:${width}px"></span>`;
+  const amount = n => `<span data-sp-tip="${int(n)}">${compact(n)}</span>`;
+  const sum = (list,key) => list.reduce((s,r)=>s+r[key],0);
+
+  function measure() {
+    const [from,to] = {custom:range, yesterday:[today-day,today-day], '7d':[today-6*day,today],
+      '30d':[today-29*day,today], this_month:[Date.UTC(2026,11,1),today],
+      last_month:[Date.UTC(2026,10,1),Date.UTC(2026,10,30)]}[preset] || [today,today];
+    const days=(to-from)/day+1;
+    let volume=days*281000;
+    daily.forEach((n,i)=>{
+      const t=today-(29-i)*day;
+      if(t>=from && t<=to) volume+=n-281000;
+    });
+    const requests=accounts=>Math.round(volume*accounts/352);
+    const cents=n=>Math.round(n*184237/708330);
+    const direct=admin?0:54, accounts=sum(rows,'accounts')+direct;
+    const total=requests(accounts), own=requests(direct);
+    // 在北辰团队和全局两个汇总边界分摊尾差，避免切换角色时同一行相差一分钱。
+    const north=rows.filter(r=>r.team===0&&r.accounts);
+    const northTotal=requests(sum(north,'accounts')+direct);
+    const lastActive=rows.findLast(r=>r.accounts);
+    let used=own, earned=cents(own);
+    rows.forEach(r=>{
+      const boundary=r===lastActive?total:r===north.at(-1)?northTotal:null;
+      r.requests=boundary===null?requests(r.accounts):boundary-used;
+      r.cents=boundary===null?cents(r.requests):cents(boundary)-earned;
+      used+=r.requests;
+      earned+=r.cents;
+    });
+    const active=rows.filter(r=>r.enabled).length;
+    const metrics=[
+      ['供应商总数',rows.length+'<small>家</small>',`启用 <b>${active}</b>　停用 <b>${rows.length-active}</b>`],
+      ['名下账号总数',accounts+'<small>个</small>',`下级供给 <b>${accounts-direct}</b> 个`],
+      ['周期请求数',amount(total),`每账号 <b>${accounts?amount(Math.round(total/accounts)):"—"}</b> 次`],
+      ['周期预估收益',usd(cents(total)/100),`每千次请求 <b>${total?usd(cents(total)*10/total):"—"}</b>`],
+      ['本人直供',direct+'<small>个账号</small>',`请求 <b>${amount(own)}</b> · 预估 <b>${usd(cents(own)/100)}</b>`]
+    ];
+    $('metrics').innerHTML=metrics.map(([title,value,detail])=>`<div class="sp-metric">
+      <span class="sp-metric__label">${title}</span>
+      <div class="sp-metric__value">${loading?skel(86):value}</div>
+      <span class="sp-metric__sub">${loading?skel(118):detail}</span></div>`).join('');
+  }
+
+  function actions(row,up) {
+    const {id,enabled}=row;
+    const {theme,width}=SP.getReview();
+    const hash=`#${theme}/${admin?'admin':'agent'}/default${width==1440?'':'/'+width}`;
+    const menu=writable?`<div class="sp-dropdown">
+      <button class="sp-icon-btn" aria-label="${escapeText(row.name)}的更多操作" data-sp-toggle>${icon('more-horizontal')}</button>
+      <div class="sp-pop sp-menu${up?' sp-pop--up':''}">
+        <button class="sp-menu__item" data-action="edit">${icon('pencil')}编辑</button>
+        <button class="sp-menu__item" data-action="toggle">${icon(enabled?'pause':'play')}${enabled?'停用':'启用'}</button>
+        <div class="sp-menu__sep"></div>
+        <button class="sp-menu__item sp-menu__item--danger" data-action="delete">${icon('trash-2')}删除</button>
+      </div></div>`:'';
+    return `<div class="sp-row-actions"><a class="sp-link" href="usage.html?vendor_id=${encodeURIComponent(id)}${hash}">查看用量</a>${menu}</div>`;
+  }
+
+  function renderList(keep=false) {
+    const checked=keep?selected().map(r=>r.id):[];
+    const q=$('search').value.trim().toLowerCase();
+    $('clear').hidden=!$('search').value;
+    const list=rows.filter(r=>(team==='' || r.team===Number(team)) &&
+      (r.name.toLowerCase().includes(q)||r.username.toLowerCase().includes(q)));
+    if(sort.dir) list.sort((a,b)=>sort.dir*(a[sort.key]-b[sort.key]));
+    const check=r=>`<label class="sp-check sp-check--bare"><input type="checkbox" ${r?
+      `data-sp-check value="${r.id}" aria-label="选择${escapeText(r.name)}" ${checked.includes(r.id)?'checked':''}`:
+      `data-sp-check-all aria-label="选择本页全部供应商" ${list.length?'':'disabled'}`}><span class="sp-check__box"></span></label>`;
+    const numeric=(key,title)=>{
+      const dir=sort.key===key?sort.dir:0;
+      return `<th class="is-num" aria-sort="${dir===1?'ascending':dir===-1?'descending':'none'}">
+        <button class="sp-th-sort" data-sort="${key}" ${loading?'disabled':''}>${title}${icon(dir===1?'arrow-up':dir===-1?'arrow-down':'chevrons-up-down')}</button></th>`;
+    };
+    const head=`<colgroup>${writable?'<col style="width:40px">':''}<col><col style="width:12%"><col style="width:9%">
+      <col style="width:11%"><col style="width:12%"><col style="width:13%"><col style="width:10%"><col style="width:${writable?128:94}px"></colgroup>
+      <thead><tr>${writable?`<th class="is-check">${check()}</th>`:''}<th>供应商</th><th>层级</th><th>状态</th>
+      ${numeric('accounts','名下账号')}${numeric('requests','周期请求')}${numeric('cents','预估收益')}
+      <th class="is-num">结算比例</th><th class="is-actions">操作</th></tr></thead>`;
+    const visible=list.slice((page-1)*limit,page*limit);
+    let body=visible.map((r,i)=>`<tr data-id="${r.id}">
+      ${writable?`<td class="is-check">${check(r)}</td>`:''}
+      <td><div class="sp-cell"><span class="sp-cell__main is-strong" title="${escapeText(r.name)}">${escapeText(r.name)}</span>
+        <span class="sp-cell__sub mono" title="${escapeText(r.username)}">${escapeText(r.username)}</span></div></td>
+      <td>${SP.tag('tier',r.level)}</td><td>${SP.tag('vendor',r.enabled)}</td>
+      <td class="is-num">${r.accounts}</td><td class="is-num">${amount(r.requests)}</td>
+      <td class="is-num is-strong">${usd(r.cents/100)}</td><td class="is-num">${r.rate==null?'—':r.rate+'%'}</td>
+      <td class="is-actions">${actions(r,i>=visible.length-2 && i>1)}</td></tr>`).join('');
+    if(loading) body=Array.from({length:9},(_,i)=>`<tr>${[96+i%3*16,64,40,28,50,60,34,54].map((w,j)=>
+      `<td class="${j>=3?'is-num':''}">${skel(w)}</td>`).join('')}</tr>`).join('');
+    else if(!list.length) body=`<tr class="sp-table__empty"><td colspan="${writable?9:8}"><div class="sp-empty">
+      <span class="sp-empty__icon">${icon(rows.length?'search':'network')}</span>
+      <span class="sp-empty__title">${rows.length?'没有符合条件的供应商':'还没有下级供应商'}</span>
+      <span class="sp-empty__desc">${rows.length?'请尝试其他名称、登录名或团队。':writable?'新增第一家供应商，为其设置层级和结算比例。':'下级供应商的用量和收益将在这里显示。'}</span>
+      ${rows.length?'<button class="sp-btn" id="reset">清除筛选</button>':writable?`<button class="sp-btn sp-btn--primary" data-action="create">${icon('plus')}新增下级供应商</button>`:''}
+      </div></td></tr>`;
+    $('vendors').innerHTML=head+`<tbody>${body}</tbody>`;
+    $('count').innerHTML=loading?skel(60):`共 <b>${list.length}</b> 家`;
+    $('foot').hidden=loading||!list.length;
+    $('foot').innerHTML=$('foot').hidden?'':pagination(list.length);
+    SP.updateBatch('vendors');
+    SP.fit();
+  }
+
+  function display() {
+    document.querySelector('.pg-vendors').setAttribute('aria-busy',loading);
+    $('updated').textContent=loading?'正在加载…':'16:42 更新';
+    $('export').disabled=loading;
+    $('create').hidden=!writable;
+    $('notice').hidden=scene.role!=='viewer' && scene.state!=='readonly';
+    $('desc').textContent=writable?'管理下级团队，核对周期用量与预估收益':'查看下级团队的账号、周期用量与预估收益';
+    $('presets').innerHTML=Object.entries(periods).map(([key,text])=>
+      `<button data-period="${key}" aria-pressed="${key===preset}" ${loading?'disabled':''}
+        ${key==='custom'?'data-sp-toggle aria-expanded="false"':''}>${text}${key==='custom'?icon('calendar','sp-ic--xs'):''}</button>`).join('');
+    $('interval').hidden=preset!=='custom';
+    $('interval').innerHTML=`${iso(range[0])} 至 ${iso(range[1])}<button class="sp-chip__close" data-period="today" aria-label="清除时间区间">${icon('x')}</button>`;
+    $('search').disabled=loading||!rows.length;
+    const teams=admin?rows.filter(r=>r.level==='agent'&&r.teamRoot):[];
+    if(!teams.some(r=>r.team===Number(team))) team='';
+    $('teams').hidden=!teams.length;
+    $('teams').innerHTML=teams.length?`<button class="sp-select" data-sp-toggle><span class="sp-select__prefix">团队</span>
+      <span class="sp-select__value">${team===''?'全部':escapeText(teams.find(r=>r.team===Number(team)).name)}</span>${icon('chevron-down','sp-select__caret')}</button>
+      <div class="sp-pop sp-menu sp-pop--start">${[{team:'',name:'全部'},...teams].map(r=>
+        `<button class="sp-menu__item${String(r.team)===team?' is-checked':''}" data-team="${r.team}"><span class="sp-menu__text">${escapeText(r.name)}</span>${String(r.team)===team?icon('check','sp-menu__check'):''}</button>`).join('')}</div>`:'';
+    measure();
+    renderList();
+  }
+
+  function rateField(value) {
+    return `<label class="sp-field sp-rate-field"><span class="sp-field__label is-required">结算比例</span>
+      <span class="sp-input-group"><input class="sp-input num" inputmode="decimal" autocomplete="off" id="rate" value="${value}" required><span class="sp-input-group__addon">%</span></span>
+      <span id="example" class="sp-field__help" aria-live="polite"></span></label>`;
+  }
+  function updateExample() {
+    const input=$('rate'), value=input.value.trim();
+    const ok=/^(?:\d+\.?\d*|\.\d+)$/.test(value) && Number.isFinite(Number(value));
+    input.setCustomValidity(ok?'':'请输入非负百分比');
+    input.closest('label').classList.toggle('is-error',!ok);
+    $('example').className=ok?'sp-field__help':'sp-field__error';
+    $('example').textContent=ok?`原价 $100.00 结算为 ${usd(value)}`:'请输入非负百分比';
+  }
+  function dialog(title,contents,submit,small=false) {
+    $('modal').innerHTML=`<form class="sp-dialog${small?' sp-dialog--sm':''}" role="dialog" aria-modal="true" aria-labelledby="title" autocomplete="off">
+      <div class="sp-dialog__head"><div class="sp-dialog__titles"><div class="sp-dialog__title" id="title">${title}</div></div>
+        <button type="button" class="sp-icon-btn" data-sp-close aria-label="关闭">${icon('x')}</button></div>
+      <div class="sp-dialog__body sp-stack-v">${contents}</div>
+      <div class="sp-dialog__foot"><button type="button" class="sp-btn" data-sp-close>取消</button>
+        <button type="submit" class="sp-btn sp-btn--primary">${submit}</button></div></form>`;
+    $('rate').oninput=updateExample;
+    updateExample();
+    SP.open('modal');
+  }
+  function finish(message) {
+    SP.close();
+    $('modal').replaceChildren();
+    page=1;
+    display();
+    SP.toast('success',message+'（仅演示）');
+  }
+  function confirmAction(r,remove) {
+    const action=remove?'删除':r.enabled?'停用':'启用';
+    const copy=remove?`删除后，列表将移除该供应商。名下 ${r.accounts} 个账号的归属和调度规则尚未确认，请先核实处理方式。`:
+      `将把这家供应商的状态从“${r.enabled?'启用':'停用'}”改为“${action}”。`;
+    $('modal').innerHTML=`<section class="sp-dialog sp-dialog--sm sp-confirm" role="alertdialog" aria-modal="true" aria-labelledby="title">
+      <div class="sp-dialog__body"><span class="sp-confirm__icon${remove?'':' sp-confirm__icon--warn'}">${icon(remove?'trash-2':'triangle-alert')}</span>
+        <div class="sp-confirm__title" id="title">${action} 1 家供应商？</div>
+        <div class="sp-confirm__text"><b>${escapeText(r.name)}</b> · <span class="mono">${escapeText(r.username)}</span><br>${copy}</div></div>
+      <div class="sp-dialog__foot"><button class="sp-btn" data-sp-close>取消</button>
+        <button class="sp-btn ${remove?'sp-btn--danger':'sp-btn--primary'}" id="confirm">${action}供应商</button></div></section>`;
+    $('confirm').onclick=()=>{
+      if(remove) rows=rows.filter(x=>x!==r);
+      else r.enabled=!r.enabled;
+      finish('供应商已'+action);
+    };
+    SP.open('modal');
+  }
+  function batch() {
+    const list=selected();
+    if(!list.length) return;
+    dialog('批量设置结算比例',`<div class="sp-field">
+      <span class="sp-section__title">已选 ${list.length} 家供应商</span>
+      <div class="sp-name-list"><span id="names"></span><button class="sp-link" type="button" id="expand" ${list.length<=5?'hidden':''}></button></div>
+      </div>${rateField(list[0].rate??80)}`,'确认设置',true);
+    function names(open) {
+      $('names').textContent=list.slice(0,open?list.length:5).map(r=>r.name).join('、');
+      $('expand').textContent=open?'收起':`展开其余 ${list.length-5} 家`;
+      $('expand').setAttribute('aria-expanded',open);
+      $('expand').onclick=()=>names(!open);
+    }
+    names(false);
+    $('modal').querySelector('form').onsubmit=e=>{
+      e.preventDefault();
+      const settlement_rate=Number($('rate').value)/100;
+      list.forEach(r=>r.rate=Number((settlement_rate*100).toPrecision(15)));
+      finish(`已更新 ${list.length} 家供应商的结算比例`);
+    };
+  }
+
+  function editor(r) {
+    const edit=!!r;
+    const levels=[
+      ['agent','可新增管理供应商和子供应商，查看下级用量。'],
+      ['manager','可新增子供应商，查看下级用量。'],
+      ['standard','可交付账号、查看用量，不能管理下级。']
+    ];
+    dialog(edit?'编辑供应商':'新增下级供应商',`
+      <section class="sp-section">
+        <div class="sp-section__title">账号</div>
+        <div class="sp-form sp-form--cols-2">
+          <label class="sp-field"><span class="sp-field__label${edit?'':' is-required'}">登录名</span>
+            <input class="sp-input" id="login" placeholder="3–64 位，字母或数字开头" value="${escapeText(r?.username||'')}" ${edit?'disabled':'required maxlength="64"'}></label>
+          <label class="sp-field"><span class="sp-field__label is-required">显示名称</span>
+            <input class="sp-input" id="name" placeholder="供应商名称" value="${escapeText(r?.name||'')}" maxlength="80" required></label>
+        </div>
+        <div class="sp-field"><label for="password" class="sp-field__label${edit?'':' is-required'}">${edit?'重置密码':'登录密码'}</label>
+          <div class="sp-row sp-field-actions">
+            <input class="sp-input" id="password" type="password" autocomplete="new-password" placeholder="${edit?'留空不修改':'6–72 位密码'}" minlength="6" maxlength="72" ${edit?'':'required'}>
+            <button type="button" class="sp-btn" id="random">随机生成</button>
+            <button type="button" class="sp-btn" id="copy" disabled>${icon('copy')}复制</button>
+          </div>
+        </div>
+      </section>
+      <section class="sp-section" role="radiogroup" aria-label="供应商层级">
+        <div class="sp-section__title">权限 <small>选择供应商层级</small></div>
+        ${levels.map(([level,desc])=>{
+          const blocked=!admin&&!edit&&level==='agent';
+          return `<label class="sp-radio sp-radio-card"><input type="radio" name="level" value="${level}" ${(r?.level||'standard')===level?'checked':''} ${blocked?'disabled':''}>
+            <span class="sp-radio__box"></span><b>${SP.label('tier',level)}</b><small>${blocked?'仅平台管理员可新增总代理。':desc}</small></label>`;
+        }).join('')}
+      </section>
+      <section class="sp-section">
+        <div class="sp-section__title">结算</div>
+        <div class="sp-form sp-form--cols-2">${rateField(r?.rate??0)}
+          <div class="sp-field"><span class="sp-field__label">启用状态</span>
+            <label class="sp-switch pg-switch"><input type="checkbox" role="switch" id="enabled" ${r?.enabled===false?'':'checked'}>
+              <span class="sp-switch__track"></span><span id="status"></span></label></div>
+        </div>
+      </section>`,edit?'保存修改':'新增供应商');
+    $('enabled').onchange=()=>$('status').textContent=SP.label('vendor',$('enabled').checked);
+    $('enabled').onchange();
+    const pwd=$('password'), copy=$('copy');
+    pwd.oninput=()=>{copy.disabled=!pwd.value};
+    $('random').onclick=()=>{
+      const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%';
+      pwd.value=Array.from(crypto.getRandomValues(new Uint8Array(14)),n=>alphabet[n%alphabet.length]).join('');
+      pwd.oninput();
+    };
+    copy.onclick=async()=>{
+      try {
+        await navigator.clipboard.writeText(pwd.value);
+        copy.textContent='已复制';
+        setTimeout(()=>copy.innerHTML=icon('copy')+'复制',1600);
+      } catch { SP.toast('warn','复制失败，请检查剪贴板权限'); }
+    };
+    $('modal').querySelector('form').onsubmit=e=>{
+      e.preventDefault();
+      const username=$('login').value.trim(), name=$('name').value.trim();
+      if(!edit&&!/^[a-zA-Z0-9][a-zA-Z0-9_.@+-]{2,63}$/.test(username)) return SP.toast('warn','登录名需为 3–64 位，以字母或数字开头，仅支持字母、数字及 _ . @ + -');
+      if(!edit&&rows.some(x=>x.username===username)) return SP.toast('warn','登录名已存在');
+      if(!name) return SP.toast('warn','请填写显示名称');
+      const settlement_rate=Number($('rate').value)/100;
+      const level=e.currentTarget.elements.level.value;
+      const fields={name,username,level,rate:Number((settlement_rate*100).toPrecision(15)),enabled:$('enabled').checked};
+      if(edit) Object.assign(r,fields);
+      else {
+        const key=Date.now();
+        rows.unshift({...fields,id:`demo-${key}`,accounts:0,team:admin?key:0,teamRoot:admin});
+        $('search').value='';
+        team='';
+        sort={};
+      }
+      finish(edit?'供应商已更新':'供应商已新增');
+    };
+  }
+
+  function query() {
+    page=1;
+    SP.dropdown('dates',false);
+    display();
+  }
+  $('search').oninput=()=>{page=1;renderList()};
+  document.querySelector('.pg-vendors').addEventListener('click',e=>{
+    const btn=e.target.closest('button');
+    if(!btn||loading) return;
+    const data=btn.dataset;
+    if(data.period==='custom'){
+      // 复用共享下拉的外部点击和 Esc 收起行为。
+      e.stopPropagation();
+      if($('dates').classList.contains('is-open')) SP.dropdown('dates',false);
+      else openCalendar(range);
+    } else if(data.period) {
+      preset=data.period;
+      query();
+    } else if(btn.id==='clear'||btn.id==='reset') {
+      $('search').value='';
+      if(btn.id==='reset') team='';
+      query();
+      $('search').focus();
+    } else if(data.team!==undefined) {
+      team=data.team;
+      page=1;
+      renderList();
+    } else if(data.sort) {
+      const prev=sort.key===data.sort?sort.dir:0;
+      sort={key:data.sort,dir:prev===1?-1:prev===-1?0:1};
+      renderList(true);
+      document.querySelector(`[data-sort="${sort.key}"]`).focus({preventScroll:true});
+    } else if(data.size||data.page) {
+      if(data.size) limit=Number(data.size);
+      page=Number(data.page||1);
+      renderList();
+    } else if(data.export) {
+      SP.toast('success',`已选择${btn.textContent}（设计预览，不下载文件）`);
+    } else if(data.action&&writable) {
+      const row=rows.find(r=>r.id===btn.closest('tr')?.dataset.id);
+      if(data.action==='batch') batch();
+      else if(data.action==='create') editor();
+      else if(data.action==='edit') editor(row);
+      else if(row) confirmAction(row,data.action==='delete');
+    }
+  });
+
+  new MutationObserver(()=>{
+    if($('modal').hidden) $('modal').replaceChildren();
+  }).observe($('modal'),{attributes:true,attributeFilter:['hidden']});
+
+  SP.review({
+    title:'下级供应商',
+    roles:[{id:'admin',label:'管理员'},{id:'agent',label:'总代理'},{id:'viewer',label:'只读',as:'agent'}],
+    states:[
+      {id:'default',label:'默认'},{id:'readonly',label:'只读'},{id:'selected',label:'多选'},
+      {id:'batch',label:'批量设置'},{id:'create',label:'新增'},{id:'edit',label:'编辑'},
+      {id:'delete',label:'删除确认'},{id:'empty',label:'空状态'},{id:'loading',label:'加载中'}
+    ],
+    onChange(ctx) {
+      const prev=scene;
+      scene=ctx;
+      if(prev&&prev.role===ctx.role&&prev.state===ctx.state&&(prev.theme!==ctx.theme||prev.width!==ctx.width)) {
+        renderList(true);
+        if($('modal').firstElementChild) SP.open('modal');
+        return;
+      }
+      $('modal').replaceChildren();
+      admin=ctx.role==='admin';
+      loading=ctx.state==='loading';
+      writable=!loading&&ctx.role!=='viewer'&&ctx.state!=='readonly';
+      team='';
+      $('search').value='';
+      preset='today';
+      range=[today-6*day,today];
+      page=1;
+      limit=20;
+      sort={key:'requests',dir:-1};
+      rows=loading||ctx.state==='empty'?[]:seed.map(([name,id,accounts,level,rate,team],i)=>
+        ({name,id,username:id,accounts,level,rate,team,teamRoot:team===i,enabled:![8,12].includes(i)}))
+        .filter(r=>admin||(r.team===0&&r.id!=='beichen'));
+      display();
+      if(!writable) return;
+      if(ctx.state==='selected') SP.check('vendors',admin?[0,2,3]:2);
+      if(ctx.state==='batch') {SP.check('vendors',7);batch()}
+      if(ctx.state==='create') editor();
+      if(ctx.state==='edit') editor(rows.find(r=>r.id==='xinghe'));
+      if(ctx.state==='delete') confirmAction(rows.find(r=>r.id==='nanfeng'),true);
+    }
+  });
+})();
+</script>
+</body>
+</html>

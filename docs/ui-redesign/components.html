@@ -1,0 +1,1152 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>星枢 · 组件总览（B 仪表台）</title>
+<link rel="stylesheet" href="shared/starpivot-b.css" />
+<script src="shared/starpivot-b.js"></script>
+<style>
+  /* 组件总览页自用的排版辅助（pg- 前缀，颜色只引用 --sp-*） */
+  .pg-toc { display: flex; flex-wrap: wrap; gap: 4px 6px; }
+  .pg-toc a { font-size: 12px; color: var(--sp-fg-2); padding: 2px 8px; border-radius: var(--sp-r-tag); background: var(--sp-surface); border: 1px solid var(--sp-line); }
+  .pg-toc a:hover { color: var(--sp-accent); border-color: var(--sp-line-strong); }
+  .pg-toc a:focus-visible { outline: var(--sp-focus-outline); outline-offset: 1px; }
+  .pg-sec { display: flex; flex-direction: column; gap: 10px; scroll-margin-top: 72px; }
+  .pg-sec + .pg-sec { margin-top: 20px; }
+  .pg-sec-head { display: flex; align-items: baseline; gap: 10px; padding-bottom: 6px; border-bottom: 1px solid var(--sp-line); }
+  .pg-sec-no { font-family: var(--sp-font-num); font-variant-numeric: tabular-nums; color: var(--sp-muted); font-size: 13px; }
+  .pg-sec-title { font-size: 16px; font-weight: 600; }
+  .pg-sec-ep { margin-left: auto; font-size: 12px; color: var(--sp-muted); }
+  .pg-sec-ep code { font-family: var(--sp-font-mono); color: var(--sp-fg-2); }
+  .pg-sec-desc { font-size: 12px; color: var(--sp-muted); margin-top: -4px; }
+  .pg-row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 14px 18px; }
+  .pg-row--center { align-items: center; }
+  .pg-cell { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; min-width: 0; }
+  .pg-cell--fill { align-items: stretch; }
+  .pg-cap { font-size: 11px; color: var(--sp-muted); font-family: var(--sp-font-mono); line-height: 1.4; }
+  .pg-sub { font-size: 12px; font-weight: 600; color: var(--sp-fg-2); margin-top: 4px; }
+  .pg-board { background: var(--sp-surface); border: 1px solid var(--sp-line); border-radius: var(--sp-r-panel); padding: 16px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+  .pg-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .pg-grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .pg-grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px 14px; }
+  .pg-grid-6 { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px 14px; }
+  .pg-label-col { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 10px 14px; align-items: start; }
+  .pg-label-col > .pg-cap { padding-top: 8px; }
+
+  /* 色板 */
+  .pg-swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 8px; }
+  .pg-swatch { display: flex; align-items: center; gap: 10px; padding: 6px; border: 1px solid var(--sp-line); border-radius: var(--sp-r-ctl); background: var(--sp-surface); min-width: 0; }
+  .pg-swatch i { width: 32px; height: 32px; border-radius: var(--sp-r-ctl); flex-shrink: 0; box-shadow: inset 0 0 0 1px var(--sp-line); }
+  .pg-swatch b { display: block; font-size: 12px; font-weight: 500; font-family: var(--sp-font-mono); }
+  .pg-swatch span { display: block; font-size: 11px; color: var(--sp-muted); font-family: var(--sp-font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pg-type-row { display: grid; grid-template-columns: 150px 150px minmax(0, 1fr); gap: 12px; align-items: baseline; padding: 6px 0; border-bottom: 1px dashed var(--sp-line); }
+  .pg-type-row:last-child { border-bottom: 0; }
+  .pg-radius { width: 64px; height: 40px; background: var(--sp-accent-soft); border: 1px solid var(--sp-accent); }
+  .pg-space { height: 12px; background: var(--sp-accent-soft); border-left: 2px solid var(--sp-accent); border-right: 2px solid var(--sp-accent); }
+
+  /* 图标 */
+  .pg-icons { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 2px 4px; }
+  .pg-icon { display: flex; align-items: center; gap: 6px; padding: 6px; border-radius: var(--sp-r-ctl); min-width: 0; color: var(--sp-fg-2); }
+  .pg-icon:hover { background: var(--sp-hover); color: var(--sp-fg); }
+  .pg-icon span { font-family: var(--sp-font-mono); font-size: 10.5px; color: var(--sp-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* 壳层演示 */
+  .pg-topbar-demo { position: relative; display: flex; align-items: center; justify-content: flex-end; gap: 8px; height: 52px; padding: 0 16px; background: var(--sp-surface); border: 1px solid var(--sp-line); border-radius: var(--sp-r-panel); }
+  .pg-pop-room { position: relative; display: flex; flex-direction: column; gap: 6px; }
+  .pg-pop-room--conn { height: 440px; }
+  .pg-pop-room--menu { height: 300px; }
+  .pg-side-demo { height: auto; border: 1px solid var(--sp-side-line); border-radius: var(--sp-r-panel); width: 224px; padding: 8px 12px; }
+  .pg-side-demo .sp-side__foot { margin-top: 8px; }
+
+  /* 浮层定格 */
+  .pg-overlay-frame { background: var(--sp-bg); border-radius: var(--sp-r-panel); }
+  .pg-drawer-frame { position: relative; height: 560px; border-radius: var(--sp-r-panel); overflow: hidden; border: 1px solid var(--sp-line); background: var(--sp-bg); }
+  .pg-drawer-frame .pg-ghost { padding: 20px; display: flex; flex-direction: column; gap: 12px; }
+  .pg-drawer-frame .sp-overlay { position: absolute; inset: 0; z-index: 1; }
+
+  /* 状态口径表 */
+  .pg-status-table td:nth-child(2) { font-family: var(--sp-font-mono); color: var(--sp-muted); }
+</style>
+</head>
+<body>
+<div class="sp-review"></div>
+
+<div class="sp-viewport">
+<div class="sp-stage">
+<div class="sp-app" data-nav="" data-crumb="设计系统 / 组件总览">
+  <aside class="sp-side" aria-label="主菜单"></aside>
+  <div class="sp-main">
+    <header class="sp-topbar"></header>
+    <main class="sp-content">
+
+      <div class="sp-page-head">
+        <div class="sp-page-head__main">
+          <h1 class="sp-page-title">组件总览</h1>
+          <p class="sp-page-desc">B 仪表台共享层：设计变量、壳层与 DESIGN.md 第 5 节全部组件。页面会话只用这里的组件；演示里的悬停 / 聚焦 / 按下是用 is-hover / is-focus / is-pressed 定格的。</p>
+        </div>
+        <div class="sp-page-head__actions">
+          <span class="sp-updated">v2 · 2026-12-18</span>
+        </div>
+      </div>
+
+      <nav class="pg-toc" aria-label="目录">
+        <a href="#s-tokens">00 设计变量</a><a href="#s-btn">01 按钮</a><a href="#s-shell">02 壳层</a><a href="#s-metrics">03 指标条</a><a href="#s-tabs">04 状态切换栏</a>
+        <a href="#s-filter">05 筛选栏</a><a href="#s-table">06 数据表格</a><a href="#s-menu">07 行操作菜单</a><a href="#s-batch">08 批量操作条</a><a href="#s-page">09 分页</a>
+        <a href="#s-drawer">10 抽屉</a><a href="#s-dialog">11 对话框</a><a href="#s-confirm">12 危险确认</a><a href="#s-alert">13 提醒条</a><a href="#s-steps">14 步骤条</a>
+        <a href="#s-paste">15 粘贴区 + 解析预览</a><a href="#s-results">16 任务结果列表</a><a href="#s-seg">17 分段选择</a><a href="#s-form">18 表单控件</a><a href="#s-copy">19 复制字段</a>
+        <a href="#s-status">20 状态标签与小图</a><a href="#s-empty">21 空状态 / 骨架 / 错误态</a><a href="#s-toast">22 消息提示</a><a href="#s-icons">23 图标</a><a href="#s-patterns">24 页面共用组合</a>
+      </nav>
+
+      <!-- ============================================================ 00 设计变量 -->
+      <section class="pg-sec" id="s-tokens">
+        <div class="pg-sec-head"><span class="pg-sec-no">00</span><span class="pg-sec-title">设计变量</span><span class="pg-sec-ep">浅色写在 <code>:root</code>，深色写在 <code>html.dark</code>；数值随主题实时读取</span></div>
+        <div class="pg-board">
+          <div class="pg-sub">底色、面板与线</div><div class="pg-swatches" data-pg-swatches="bg side side-active side-line surface surface-2 line line-strong track hover press mask"></div>
+          <div class="pg-sub">文字</div><div class="pg-swatches" data-pg-swatches="fg fg-2 muted side-fg side-muted placeholder disabled-fg on-accent tip-bg"></div>
+          <div class="pg-sub">主色与语义</div><div class="pg-swatches" data-pg-swatches="accent accent-2 accent-soft ok ok-soft warn warn-soft bad bad-soft neutral-soft warn-wash bad-wash"></div>
+          <div class="pg-sub">数据系列（模型 / 分组按固定顺序分配）</div><div class="pg-swatches" data-pg-swatches="m1 m2 m3 m4 m5 m6 m7"></div>
+        </div>
+        <div class="pg-grid-2">
+          <div class="pg-board">
+            <div class="pg-sub">字体与字号（DESIGN 3.3）</div>
+            <div>
+              <div class="pg-type-row"><span class="pg-cap">页面标题 20/600</span><span class="pg-cap">.sp-page-title</span><span style="font-size:20px;font-weight:600">数据大屏</span></div>
+              <div class="pg-type-row"><span class="pg-cap">面板标题 13/600</span><span class="pg-cap">.sp-panel__title</span><span style="font-size:13px;font-weight:600">授权分组</span></div>
+              <div class="pg-type-row"><span class="pg-cap">正文 13/1.5</span><span class="pg-cap">body</span><span>封禁账号归档后不再占用号池容量。</span></div>
+              <div class="pg-type-row"><span class="pg-cap">表格 12</span><span class="pg-cap">.sp-table</span><span style="font-size:12px">AG-Pro 标准池 · 152 / 220</span></div>
+              <div class="pg-type-row"><span class="pg-cap">辅助 12 muted</span><span class="pg-cap">.sp-text-muted</span><span class="sp-text-muted" style="font-size:12px">3 个分组，按今日消耗排序</span></div>
+              <div class="pg-type-row"><span class="pg-cap">状态标签 11/500</span><span class="pg-cap">.sp-tag</span><span><span class="sp-tag sp-tag--ok">可调度</span></span></div>
+              <div class="pg-type-row"><span class="pg-cap">指标 30/600（大屏）</span><span class="pg-cap">.sp-metrics--lg</span><span class="num" style="font-size:30px;font-weight:600;line-height:1.15">708,330</span></div>
+              <div class="pg-type-row"><span class="pg-cap">指标 22/600（列表页）</span><span class="pg-cap">.sp-metric__value</span><span class="num" style="font-size:22px;font-weight:600">$1,842.37</span></div>
+              <div class="pg-type-row"><span class="pg-cap">数字 .num</span><span class="pg-cap">tabular-nums</span><span class="num">0123456789 · 1,284 RPM · 98.54%</span></div>
+              <div class="pg-type-row"><span class="pg-cap">等宽 .mono 12</span><span class="pg-cap">ID / Token / 模型</span><span class="mono">gemini-3-pro-preview · 1//0e••••••Xk2Q</span></div>
+            </div>
+          </div>
+          <div class="pg-board">
+            <div class="pg-sub">圆角（DESIGN 3.2）</div>
+            <div class="pg-row">
+              <div class="pg-cell"><div class="pg-radius" style="border-radius:var(--sp-r-panel)"></div><span class="pg-cap">面板 6px<br>--sp-r-panel</span></div>
+              <div class="pg-cell"><div class="pg-radius" style="border-radius:var(--sp-r-ctl)"></div><span class="pg-cap">按钮/输入 4px<br>--sp-r-ctl</span></div>
+              <div class="pg-cell"><div class="pg-radius" style="border-radius:var(--sp-r-tag)"></div><span class="pg-cap">状态标签 3px<br>--sp-r-tag</span></div>
+              <div class="pg-cell"><div class="pg-radius" style="border-radius:var(--sp-r-bar)"></div><span class="pg-cap">堆叠条 2px<br>--sp-r-bar</span></div>
+            </div>
+            <div class="pg-sub">间距与尺寸</div>
+            <div class="pg-label-col">
+              <span class="pg-cap">区块间距 12</span><div class="pg-space" style="width:12px"></div>
+              <span class="pg-cap">面板内边距</span><span class="pg-cap" style="padding:0">12px 14px（--sp-pad-panel）· 面板头 41px 含下边线</span>
+              <span class="pg-cap">内容区</span><span class="pg-cap" style="padding:0">上 24 · 左右 28 · 下 40；侧栏 224；顶栏 52</span>
+              <span class="pg-cap">控件高度</span><div class="pg-row pg-row--center"><button class="sp-btn">常规 32</button><button class="sp-btn sp-btn--sm">紧凑 28</button><input class="sp-input" style="width:120px" placeholder="输入框 32"></div>
+              <span class="pg-cap">表格行高</span><span class="pg-cap" style="padding:0">40（--sp-h-row）；紧凑 34；两行 52</span>
+              <span class="pg-cap">焦点环</span><div class="pg-row pg-row--center"><button class="sp-btn is-focus">按钮类：2px accent 描边</button><input class="sp-input is-focus" style="width:180px" value="输入类：accent 边框 + 外环"></div>
+              <span class="pg-cap">浮层阴影</span><div class="pg-row pg-row--center"><div class="sp-pop is-static" style="padding:10px 14px;font-size:12px">--sp-shadow-pop</div><div class="sp-batchbar" style="animation:none;height:36px;font-size:12px">--sp-shadow-float</div></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============================================================ 01 按钮 -->
+      <section class="pg-sec" id="s-btn">
+        <div class="pg-sec-head"><span class="pg-sec-no">01</span><span class="pg-sec-title">按钮</span><span class="pg-sec-ep">→ <code>ElButton</code></span></div>
+        <div class="pg-sec-desc">一处只有一个主按钮；危险操作用 danger（确认框）或 danger-plain（操作条）。按钮 12px/500，图标 14px。</div>
+        <div class="pg-board">
+          <div class="pg-label-col" id="pg-btn-matrix"></div>
+          <div class="pg-label-col">
+            <span class="pg-cap">图标 / 文字</span>
+            <div class="pg-row pg-row--center">
+              <button class="sp-btn sp-btn--icon" aria-label="刷新"><svg class="sp-ic"><use href="#i-refresh-cw"/></svg></button>
+              <button class="sp-btn sp-btn--sm sp-btn--icon" aria-label="列设置"><svg class="sp-ic"><use href="#i-columns-3"/></svg></button>
+              <button class="sp-icon-btn" aria-label="更多"><svg class="sp-ic"><use href="#i-more-horizontal"/></svg></button>
+              <button class="sp-icon-btn is-hover" aria-label="更多"><svg class="sp-ic"><use href="#i-more-horizontal"/></svg></button>
+              <button class="sp-icon-btn is-focus" aria-label="更多"><svg class="sp-ic"><use href="#i-more-horizontal"/></svg></button>
+              <button class="sp-icon-btn is-pressed" aria-label="更多"><svg class="sp-ic"><use href="#i-more-horizontal"/></svg></button>
+              <button class="sp-icon-btn" disabled aria-label="更多"><svg class="sp-ic"><use href="#i-more-horizontal"/></svg></button>
+              <button class="sp-icon-btn sp-icon-btn--bordered" aria-label="切换主题"><svg class="sp-ic"><use href="#i-moon"/></svg></button>
+              <span class="sp-divider--v sp-divider"></span>
+              <button class="sp-link">查看详情</button><button class="sp-link is-hover">悬停</button><button class="sp-link is-focus">聚焦</button><button class="sp-link" disabled>禁用</button>
+              <button class="sp-link sp-link--muted">次要文字</button><button class="sp-link sp-link--danger">删除</button>
+              <button class="sp-link"><svg class="sp-ic"><use href="#i-external-link"/></svg>外链</button>
+            </div>
+            <span class="pg-cap">拆分 / 下拉</span>
+            <div class="pg-row pg-row--center">
+              <div class="sp-dropdown"><button class="sp-btn" data-sp-toggle><svg class="sp-ic"><use href="#i-download"/></svg>导出<svg class="sp-ic sp-btn__caret"><use href="#i-chevron-down"/></svg></button>
+                <div class="sp-pop sp-menu sp-pop--start"><button class="sp-menu__item"><svg class="sp-ic"><use href="#i-file-text"/></svg><span class="sp-menu__text">导出当前筛选（CSV）</span></button><button class="sp-menu__item"><svg class="sp-ic"><use href="#i-files"/></svg><span class="sp-menu__text">导出全部（CSV）</span></button></div></div>
+              <div class="sp-btn-group"><button class="sp-btn sp-btn--primary"><svg class="sp-ic"><use href="#i-plus"/></svg>录入账号</button><div class="sp-dropdown"><button class="sp-btn sp-btn--primary sp-btn--icon" data-sp-toggle aria-label="更多录入方式"><svg class="sp-ic"><use href="#i-chevron-down"/></svg></button>
+                <div class="sp-pop sp-menu"><button class="sp-menu__item"><svg class="sp-ic"><use href="#i-clipboard-paste"/></svg><span class="sp-menu__text">批量粘贴</span></button><button class="sp-menu__item"><svg class="sp-ic"><use href="#i-file-up"/></svg><span class="sp-menu__text">上传文件</span></button></div></div></div>
+              <button class="sp-btn" data-sp-demo-loading><svg class="sp-ic"><use href="#i-refresh-cw"/></svg>点我看加载态</button>
+              <span class="pg-cap">按钮带计数：</span><button class="sp-btn sp-btn--sm">需重新授权 <span class="sp-btn__count">4</span></button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============================================================ 02 壳层 -->
+      <section class="pg-sec" id="s-shell">
+        <div class="pg-sec-head"><span class="pg-sec-no">02</span><span class="pg-sec-title">壳层</span><span class="pg-sec-ep">→ Vben <code>BasicLayout</code> 插槽 + <code>ElDropdown</code> / <code>ElPopover</code></span></div>
+        <div class="pg-sec-desc">连接状态胶囊合并了"上游网关""Supply Hub"和"重连"；供应商看不到 Supply Hub，显示 1/1。自动刷新选项与 basic.vue 的 REFRESH_PRESETS 一致。</div>
+        <div class="pg-grid-2">
+          <div class="pg-pop-room pg-pop-room--conn"><span class="pg-cap">连接正常 2/2</span><div class="pg-topbar-demo" data-pg-conn="ok"></div></div>
+          <div class="pg-pop-room pg-pop-room--conn"><span class="pg-cap">部分离线 1/2（Supply Hub 离线）</span><div class="pg-topbar-demo" data-pg-conn="partial"></div></div>
+          <div class="pg-pop-room pg-pop-room--conn"><span class="pg-cap">全部离线 0/2</span><div class="pg-topbar-demo" data-pg-conn="down"></div></div>
+          <div class="pg-pop-room pg-pop-room--conn"><span class="pg-cap">供应商视角 1/1（总代理）</span><div class="pg-topbar-demo" data-pg-conn="agent"></div></div>
+        </div>
+        <div class="pg-grid-3">
+          <div class="pg-pop-room pg-pop-room--menu"><span class="pg-cap">自动刷新下拉（30 分钟）</span><div class="pg-topbar-demo" data-pg-refresh="1800"></div></div>
+          <div class="pg-pop-room pg-pop-room--menu"><span class="pg-cap">自动刷新未开启</span><div class="pg-topbar-demo" data-pg-refresh="0"></div></div>
+          <div class="pg-pop-room pg-pop-room--menu"><span class="pg-cap">用户菜单</span><div class="pg-topbar-demo" data-pg-user></div></div>
+        </div>
+        <div class="pg-row">
+          <div class="pg-cell"><span class="pg-cap">侧栏菜单状态</span>
+            <div class="sp-side pg-side-demo">
+              <div class="sp-nav-group">监控</div>
+              <a class="sp-nav-item" href="#s-shell"><svg class="sp-ic"><use href="#i-bar-chart-3"/></svg><span class="sp-nav-item__label">默认</span></a>
+              <a class="sp-nav-item is-hover" href="#s-shell"><svg class="sp-ic"><use href="#i-activity"/></svg><span class="sp-nav-item__label">悬停</span></a>
+              <a class="sp-nav-item is-focus" href="#s-shell"><svg class="sp-ic"><use href="#i-upload-cloud"/></svg><span class="sp-nav-item__label">键盘聚焦</span></a>
+              <a class="sp-nav-item is-active" href="#s-shell"><svg class="sp-ic"><use href="#i-users"/></svg><span class="sp-nav-item__label">选中 + 计数徽标</span><span class="sp-badge">11</span></a>
+              <a class="sp-nav-item is-disabled" href="#s-shell" aria-disabled="true"><svg class="sp-ic"><use href="#i-globe"/></svg><span class="sp-nav-item__label">禁用</span></a>
+              <button class="sp-nav-item has-active-child is-open"><svg class="sp-ic"><use href="#i-layers"/></svg><span class="sp-nav-item__label">Supply Hub</span><svg class="sp-ic sp-nav-item__caret"><use href="#i-chevron-down"/></svg></button>
+              <div class="sp-nav-sub is-open">
+                <a class="sp-nav-item sp-nav-item--sub is-active" href="#s-shell"><svg class="sp-ic"><use href="#i-database"/></svg><span class="sp-nav-item__label">账号供应</span></a>
+                <a class="sp-nav-item sp-nav-item--sub" href="#s-shell"><svg class="sp-ic"><use href="#i-key-round"/></svg><span class="sp-nav-item__label">API Key 渠道</span></a>
+              </div>
+              <div class="sp-side__foot">sub-club 上游 · Antigravity</div>
+            </div>
+          </div>
+          <div class="pg-cell" style="flex:1;min-width:0"><span class="pg-cap">菜单可见性（DESIGN 第 4 节；评审工具条切角色可在任一页面验证）</span>
+            <div class="sp-panel" style="width:100%">
+              <table class="sp-table">
+                <thead><tr><th style="width:120px">角色</th><th>可见菜单</th><th style="width:150px">连接胶囊</th><th style="width:170px">用户区</th></tr></thead>
+                <tbody>
+                  <tr><td>平台管理员</td><td>全部（Supply Hub 需开启 VITE_ENABLE_SUPPLYHUB）</td><td class="num">2/2</td><td>majianwei · 平台管理员</td></tr>
+                  <tr><td>总代理</td><td>无 Supply Hub</td><td class="num">1/1</td><td>北辰数据 · 总代理</td></tr>
+                  <tr><td>管理供应商</td><td>无 Supply Hub</td><td class="num">1/1</td><td>星河数据工作室 · 管理供应商</td></tr>
+                  <tr><td>子供应商</td><td>无 Supply Hub、无下级供应商（"管理"分组整组隐藏）</td><td class="num">1/1</td><td>南风科技 · 子供应商</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============================================================ 03 指标条 -->
+      <section class="pg-sec" id="s-metrics">
+        <div class="pg-sec-head"><span class="pg-sec-no">03</span><span class="pg-sec-title">指标条</span><span class="pg-sec-ep">→ 自定义组件，替代 <code>ElStatistic + ElCard</code></span></div>
+        <div class="pg-sec-desc">一个面板横排多格、竖线分隔。大号 30px（大屏，<code class="sp-code">.sp-metrics--lg</code>），中号 22px（列表页，默认）。第一格可加宽（<code class="sp-code">--first-wide</code>，1.35 倍）。</div>
+        <span class="pg-cap">大号 · 第一格加宽 · 刻度尺 / 走势线 / 堆叠条</span>
+        <div class="sp-metrics sp-metrics--lg sp-metrics--first-wide">
+          <div class="sp-metric">
+            <div class="sp-metric__head"><span class="sp-metric__label">在途并发 / 容量</span><span class="sp-tag sp-tag--ok num">负载 69%</span></div>
+            <div class="sp-metric__value">412<small>/ 600</small></div>
+            <div data-pg-gauge></div>
+          </div>
+          <div class="sp-metric"><span class="sp-metric__label">实时吞吐</span><div class="sp-metric__value">1,284<small>RPM</small></div><span class="sp-metric__sub"><b>2.3M</b> TPM，每号 <b>4.0</b> RPM</span><div data-pg-spark="rpm"></div></div>
+          <div class="sp-metric"><span class="sp-metric__label">今日请求</span><div class="sp-metric__value">708,330</div><span class="sp-metric__sub">成功率 <b>98.54%</b></span><div data-pg-spark="req"></div></div>
+          <div class="sp-metric"><span class="sp-metric__label">今日消耗</span><div class="sp-metric__value">$1,842.37</div><span class="sp-metric__sub">累计 <b>$48,906.12</b></span><div data-pg-spark="amt"></div></div>
+          <div class="sp-metric"><span class="sp-metric__label">可调度账号</span><div class="sp-metric__value">318<small>/ 352</small></div>
+            <div class="sp-stack" title="可调度 318 / 冷却中 21 / 已暂停 2 · 需重新授权 4 / 已封禁 7"><i class="sp-c-ok" style="width:90.34%"></i><i class="sp-c-accent" style="width:5.97%"></i><i class="sp-c-warn" style="width:1.7%"></i><i class="sp-c-bad" style="width:1.99%"></i></div>
+            <span class="sp-metric__sub" style="margin-top:4px">冷却 <b>21</b>　暂停/待授权 <b>6</b>　封禁 <b class="sp-text-bad">7</b></span></div>
+        </div>
+        <span class="pg-cap">中号 · 列表页（代理管理示例数据）· 可点击格子：默认 / 悬停 / 聚焦 / 按下</span>
+        <div class="sp-metrics">
+          <div class="sp-metric"><span class="sp-metric__label">代理节点</span><div class="sp-metric__value">120<small>个</small></div><span class="sp-metric__sub">已绑定 <b>331</b> 个账号</span></div>
+          <button class="sp-metric"><span class="sp-metric__label">正常</span><div class="sp-metric__value is-ok">104</div><span class="sp-metric__sub">占比 <b>86.7%</b></span></button>
+          <button class="sp-metric is-hover"><span class="sp-metric__label">异常（悬停）</span><div class="sp-metric__value is-bad">9</div><span class="sp-metric__sub">近 1 小时新增 <b>2</b></span></button>
+          <button class="sp-metric is-focus"><span class="sp-metric__label">已停用（聚焦）</span><div class="sp-metric__value">7</div><span class="sp-metric__sub">手动停用 <b>5</b></span></button>
+          <button class="sp-metric is-pressed"><span class="sp-metric__label">平均评分（按下）</span><div class="sp-metric__value">86.4<small>分</small></div><div class="sp-bar"><i class="sp-c-ok" style="width:86.4%"></i></div></button>
+          <div class="sp-metric"><span class="sp-metric__label">加载中</span><span class="sp-skel sp-skel--value"></span><span class="sp-skel sp-skel--text" style="width:70%"></span></div>
+        </div>
+      </section>
+
+      <!-- ============================================================ 04 状态切换栏 / 页签 -->
+      <section class="pg-sec" id="s-tabs">
+        <div class="pg-sec-head"><span class="pg-sec-no">04</span><span class="pg-sec-title">状态切换栏 · 页签</span><span class="pg-sec-ep">→ 自定义组件（替代 KPI 卡 + 状态胶囊）/ <code>ElTabs</code></span></div>
+        <div class="pg-sec-desc">状态切换栏同时承担统计和筛选；"已归档"这类视图切换放最后，用竖线隔开。需要处理的状态计数用 warn / bad 色。</div>
+        <div class="sp-panel">
+          <div class="sp-status-tabs" role="tablist" aria-label="账号状态">
+            <button class="sp-status-tab is-active" role="tab" aria-selected="true">全部<span class="sp-status-tab__count">352</span></button>
+            <button class="sp-status-tab" role="tab">可调度<span class="sp-status-tab__count">339</span></button>
+            <button class="sp-status-tab is-hover" role="tab">已暂停<span class="sp-status-tab__count">2</span></button>
+            <button class="sp-status-tab sp-status-tab--warn" role="tab">需重新授权<span class="sp-status-tab__count">4</span></button>
+            <button class="sp-status-tab sp-status-tab--bad is-focus" role="tab">已封禁<span class="sp-status-tab__count">7</span></button>
+            <span class="sp-status-tabs__sep" aria-hidden="true"></span>
+            <button class="sp-status-tab" role="tab">已归档<span class="sp-status-tab__count">58</span></button>
+            <button class="sp-status-tab" role="tab" disabled>禁用示例<span class="sp-status-tab__count">0</span></button>
+            <span class="sp-status-tabs__extra">"已暂停"为悬停、"已封禁"为键盘聚焦</span>
+          </div>
+          <div class="sp-panel__body"><span class="pg-cap">状态切换栏放在表格面板顶部，下面接筛选栏（见 06）。</span></div>
+        </div>
+        <div class="pg-board">
+          <span class="pg-cap">页面级页签 .sp-tabs（Supply Hub 等页内切换）：选中 / 默认 / 悬停 / 聚焦 / 禁用</span>
+          <div class="sp-tabs" role="tablist">
+            <button class="sp-tab is-active" role="tab" aria-selected="true">概览与账号</button>
+            <button class="sp-tab" role="tab">批量导入</button>
+            <button class="sp-tab is-hover" role="tab">自助登录</button>
+            <button class="sp-tab is-focus" role="tab">RT 提取</button>
+            <button class="sp-tab" role="tab" disabled>手动交付单</button>
+            <button class="sp-tab" role="tab">带计数<span class="sp-tab__count">12</span></button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============================================================ 05 筛选栏 -->
+      <section class="pg-sec" id="s-filter">
+        <div class="pg-sec-head"><span class="pg-sec-no">05</span><span class="pg-sec-title">筛选栏</span><span class="pg-sec-ep">→ <code>ElInput</code> / <code>ElSelect</code></span></div>
+        <div class="pg-sec-desc">放在表格面板头部：左侧搜索框（240px）+ 若干下拉；右侧结果数、列设置和次要操作。</div>
+        <div class="sp-panel">
+          <div class="sp-filterbar">
+            <label class="sp-search"><svg class="sp-ic"><use href="#i-search"/></svg><input class="sp-input" placeholder="搜索邮箱 / 备注 / 代理 IP" aria-label="搜索" /></label>
+            <div class="sp-dropdown" data-sp-select><button class="sp-select" data-sp-toggle><span class="sp-select__prefix">分组</span><span class="sp-select__value">全部</span><svg class="sp-ic sp-select__caret"><use href="#i-chevron-down"/></svg></button>
+              <div class="sp-pop sp-menu sp-pop--start" style="min-width:180px"><button class="sp-menu__item is-checked"><span class="sp-menu__text">全部</span><svg class="sp-ic sp-menu__check"><use href="#i-check"/></svg></button><button class="sp-menu__item"><span class="sp-menu__text">AG-Ultra 主池</span></button><button class="sp-menu__item"><span class="sp-menu__text">AG-Pro 标准池</span></button><button class="sp-menu__item"><span class="sp-menu__text">AG-Free 备用池</span></button></div></div>
+            <div class="sp-dropdown" data-sp-select><button class="sp-select is-placeholder" data-sp-toggle><span class="sp-select__value">代理来源</span><svg class="sp-ic sp-select__caret"><use href="#i-chevron-down"/></svg></button>
+              <div class="sp-pop sp-menu sp-pop--start"><button class="sp-menu__item"><span class="sp-menu__text">自建</span></button><button class="sp-menu__item"><span class="sp-menu__text">上级共享</span></button><button class="sp-menu__item"><span class="sp-menu__text">系统共享</span></button></div></div>
+            <span class="sp-chip">绑定代理：未绑定<button class="sp-chip__close" aria-label="移除筛选"><svg class="sp-ic"><use href="#i-x"/></svg></button></span>
+            <button class="sp-link sp-link--muted">清除筛选</button>
+            <div class="sp-filterbar__right">
+              <span class="sp-filterbar__count">共 <b>352</b> 条</span>
+              <button class="sp-btn sp-btn--icon sp-btn--ghost" aria-label="列设置" title="列设置"><svg class="sp-ic"><use href="#i-columns-3"/></svg></button>
+              <button class="sp-btn"><svg class="sp-ic"><use href="#i-download"/></svg>导出</button>
+            </div>
+          </div>
+          <div class="sp-panel__body"><span class="pg-cap">筛选栏下方直接接表格。</span></div>
+        </div>
+      </section>
+
+      <!-- ============================================================ 06 数据表格 -->
+      <section class="pg-sec" id="s-table">
+        <div class="pg-sec-head"><span class="pg-sec-no">06</span><span class="pg-sec-title">数据表格（完整表格面板）</span><span class="pg-sec-ep">→ <code>ElTable</code> + 覆盖样式，长文本 <code>show-overflow-tooltip</code></span></div>
+        <div class="pg-sec-desc">勾选列、表头排序（点"今日请求"）、数字右对齐、长文本单行截断 + tooltip、每行一个随状态变化的主操作 + "⋯"菜单；勾选后底部浮起批量操作条。示例数据为虚构。</div>
+        <div class="pg-sec-body" style="display:flex;flex-direction:column;gap:12px">
+          <div class="sp-panel">
+            <div class="sp-status-tabs" role="tablist" aria-label="账号状态" data-sp-static>
+              <button class="sp-status-tab is-active" role="tab" aria-selected="true">全部<span class="sp-status-tab__count">352</span></button>
+              <button class="sp-status-tab" role="tab">可调度<span class="sp-status-tab__count">339</span></button>
+              <button class="sp-status-tab" role="tab">已暂停<span class="sp-status-tab__count">2</span></button>
+              <button class="sp-status-tab sp-status-tab--warn" role="tab">需重新授权<span class="sp-status-tab__count">4</span></button>
+              <button class="sp-status-tab sp-status-tab--bad" role="tab">已封禁<span class="sp-status-tab__count">7</span></button>
+              <span class="sp-status-tabs__sep" aria-hidden="true"></span>
+              <button class="sp-status-tab" role="tab">已归档<span class="sp-status-tab__count">58</span></button>
+            </div>
+            <div class="sp-filterbar">
+              <label class="sp-search"><svg class="sp-ic"><use href="#i-search"/></svg><input class="sp-input" placeholder="搜索邮箱 / 备注 / 代理 IP" aria-label="搜索" /></label>
+              <button class="sp-select"><span class="sp-select__prefix">分组</span><span class="sp-select__value">全部</span><svg class="sp-ic sp-select__caret"><use href="#i-chevron-down"/></svg></button>
+              <div class="sp-filterbar__right">
+                <span class="sp-filterbar__count">共 <b>352</b> 条</span>
+                <button class="sp-btn sp-btn--icon sp-btn--ghost" aria-label="列设置" title="列设置"><svg class="sp-ic"><use href="#i-columns-3"/></svg></button>
+              </div>
+            </div>
+            <div class="sp-table-wrap">
+              <table class="sp-table" id="demo-table">
+                <colgroup><col style="width:40px"><col style="width:200px"><col style="width:104px"><col style="width:112px"><col style="width:128px"><col style="width:96px"><col style="width:96px"><col><col style="width:120px"></colgroup>
+                <thead><tr>
+                  <th class="is-check"><label class="sp-check sp-check--bare"><input type="checkbox" data-sp-check-all aria-label="全选"><span class="sp-check__box"></span></label></th>
+                  <th>账号</th><th>状态</th><th>授权分组</th><th>代理</th>
+                  <th class="is-num" aria-sort="descending"><button class="sp-th-sort">今日请求<svg class="sp-ic"><use href="#i-arrow-down"/></svg></button></th>
+                  <th class="is-num" aria-sort="none"><button class="sp-th-sort">今日消耗<svg class="sp-ic"><use href="#i-chevrons-up-down"/></svg></button></th>
+                  <th>最近错误</th><th class="is-actions">操作</th>
+                </tr></thead>
+                <tbody>
+                  <tr><td class="is-check"><label class="sp-check sp-check--bare"><input type="checkbox" data-sp-check aria-label="选择"><span class="sp-check__box"></span></label></td>
+                    <td><div class="sp-cell"><span class="sp-cell__main mono">ag-ultra-033@example.com</span><span class="sp-cell__sub">华东-03 · 并发 4</span></div></td>
+                    <td><span class="sp-tag sp-tag--ok">可调度</span></td><td>AG-Ultra 主池</td><td class="mono">203.0.113.12</td>
+                    <td class="is-num">6,240</td><td class="is-num">$18.20</td><td class="sp-text-muted">—</td>
+                    <td class="is-actions"><div class="sp-row-actions"><button class="sp-link">暂停</button><div class="sp-dropdown"><button class="sp-icon-btn" data-sp-toggle aria-label="更多操作"><svg class="sp-ic"><use href="#i-more-horizontal"/></svg></button><div class="sp-pop sp-menu" data-pg-rowmenu></div></div></div></td></tr>
+                  <tr class="is-hover"><td class="is-check"><label class="sp-check sp-check--bare"><input type="checkbox" data-sp-check aria-label="选择" checked><span class="sp-check__box"></span></label></td>
+                    <td><div class="sp-cell"><span class="sp-cell__main mono">ag-pro-044@example.com</span><span class="sp-cell__sub">华南-批次 12 · 并发 3</span></div></td>
+                    <td><span class="sp-tag sp-tag--accent">冷却中</span></td><td>AG-Pro 标准池</td><td class="mono">198.51.100.7</td>
+                    <td class="is-num">3,905</td><td class="is-num">$9.87</td>
+                    <td><span class="sp-cell-trunc is-error" id="pg-trunc" title="429 RESOURCE_EXHAUSTED：触发模型限速（gemini-3-pro-preview），已自动冷却，预计 16:44 恢复调度">429 RESOURCE_EXHAUSTED：触发模型限速（gemini-3-pro-preview），已自动冷却，预计 16:44 恢复调度</span></td>
+                    <td class="is-actions"><div class="sp-row-actions"><button class="sp-link">暂停</button><div class="sp-dropdown"><button class="sp-icon-btn" data-sp-toggle aria-label="更多操作"><svg class="sp-ic"><use href="#i-more-horizontal"/></svg></button><div class="sp-pop sp-menu" data-pg-rowmenu></div></div></div></td></tr>
+                  <tr><td class="is-check"><label class="sp-check sp-check--bare"><input type="checkbox" data-sp-check aria-label="选择" checked><span class="sp-check__box"></span></label></td>
+                    <td><div class="sp-cell"><span class="sp-cell__main mono">ag-pro-051@example.com</span><span class="sp-cell__sub">华南-批次 12 · 并发 3</span></div></td>
+                    <td><span class="sp-tag sp-tag--warn">需重新授权</span></td><td>AG-Pro 标准池</td><td class="mono">198.51.100.19</td>
+                    <td class="is-num sp-muted-num">0</td><td class="is-num sp-muted-num">$0.00</td>
+                    <td><span class="sp-cell-trunc is-error" title="invalid_grant：refresh_token 已失效或被撤销，请重新完成 OAuth 授权">invalid_grant：refresh_token 已失效或被撤销，请重新完成 OAuth 授权</span></td>
+                    <td class="is-actions"><div class="sp-row-actions"><button class="sp-link">重新授权</button><div class="sp-dropdown" data-pg-pin><button class="sp-icon-btn" data-sp-toggle aria-label="更多操作"><svg class="sp-ic"><use href="#i-more-horizontal"/></svg></button><div class="sp-pop sp-menu" data-pg-rowmenu="needs_auth"></div></div></div></td></tr>
+                  <tr><td class="is-check"><label class="sp-check sp-check--bare"><input type="checkbox" data-sp-check aria-label="选择"><span class="sp-check__box"></span></label></td>
+                    <td><div class="sp-cell"><span class="sp-cell__main mono">ag-free-008@example.com</span><span class="sp-cell__sub">备用 · 并发 2</span></div></td>
+                    <td><span class="sp-tag sp-tag--neutral">已暂停</span></td><td>AG-Free 备用池</td><td class="mono">203.0.113.61</td>
+                    <td class="is-num sp-muted-num">0</td><td class="is-num sp-muted-num">$0.00</td>
+                    <td><span class="sp-cell-trunc sp-text-muted" title="手动暂停（majianwei，12-18 14:20）">手动暂停（majianwei，12-18 14:20）</span></td>
+                    <td class="is-actions"><div class="sp-row-actions"><button class="sp-link">启用</button><div class="sp-dropdown"><button class="sp-icon-btn" data-sp-toggle aria-label="更多操作"><svg class="sp-ic"><use href="#i-more-horizontal"/></svg></button><div class="sp-pop sp-menu" data-pg-rowmenu></div></div></div></td></tr>
+                  <tr><td class="is-check"><label class="sp-check sp-check--bare"><input type="checkbox" data-sp-check aria-label="选择"><span class="sp-check__box"></span></label></td>
+                    <td><div class="sp-cell"><span class="sp-cell__main mono">ag-ultra-102@example.com</span><span class="sp-cell__sub">华东-07 · 并发 4</span></div></td>
+                    <td><span class="sp-tag sp-tag--bad">已封禁</span></td><td>AG-Ultra 主池</td><td class="mono">203.0.113.88</td>
+                    <td class="is-num sp-muted-num">0</td><td class="is-num sp-muted-num">$0.00</td>
+                    <td><span class="sp-cell-trunc is-error" title="403 PERMISSION_DENIED：账号已被上游停用，可提交申诉">403 PERMISSION_DENIED：账号已被上游停用，可提交申诉</span></td>
+                    <td class="is-actions"><div class="sp-row-actions"><button class="sp-link">申诉</button><div class="sp-dropdown"><button class="sp-icon-btn" data-sp-toggle aria-label="更多操作"><svg class="sp-ic"><use href="#i-more-horizontal"/></svg></button><div class="sp-pop sp-menu" data-pg-rowmenu></div></div></div></td></tr>
+                  <tr><td class="is-check"><label class="sp-check sp-check--bare"><input type="checkbox" data-sp-check aria-label="选择"><span class="sp-check__box"></span></label></td>
+                    <td><div class="sp-cell"><span class="sp-cell__main mono">ag-ultra-017@example.com</span><span class="sp-cell__sub">华东-01 · 并发 4</span></div></td>
+                    <td><span class="sp-tag sp-tag--ok">可调度</span></td><td>AG-Ultra 主池</td><td class="mono">203.0.113.24</td>
+                    <td class="is-num">4,812</td><td class="is-num">$12.64</td><td class="sp-text-muted">—</td>
+                    <td class="is-actions"><div class="sp-row-actions"><button class="sp-link">暂停</button><div class="sp-dropdown"><button class="sp-icon-btn" data-sp-toggle aria-label="更多操作"><svg class="sp-ic"><use href="#i-more-horizontal"/></svg></button><div class="sp-pop sp-menu" data-pg-rowmenu></div></div></div></td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="sp-panel__foot">
+              <span>第 2 行为悬停、2–3 行为勾选；"今日请求"按降序排序</span>
+              <div class="sp-pagination">
+                <span class="sp-pagination__total">共 <b>352</b> 条</span>
+                <button class="sp-select sp-select--sm">20 条/页<svg class="sp-ic sp-select__caret"><use href="#i-chevron-down"/></svg></button>
+                <button class="sp-page-btn" disabled aria-label="上一页"><svg class="sp-ic"><use href="#i-chevron-left"/></svg></button>
+                <button class="sp-page-btn is-active" aria-current="page">1</button><button class="sp-page-btn">2</button><button class="sp-page-btn">3</button><span class="sp-page-ellipsis">…</span><button class="sp-page-btn">18</button>
+                <button class="sp-page-btn" aria-label="下一页"><svg class="sp-ic"><use href="#i-chevron-right"/></svg></button>
+              </div>
+            </div>
+          </div>
+          <div class="sp-batchbar-dock" data-sp-batch="demo-table">
+            <div class="sp-batchbar" role="toolbar" aria-label="批量操作">
+              <span class="sp-batchbar__count">已选 <b data-sp-batch-count>2</b> 项</span>
+              <button class="sp-link sp-link--muted" data-sp-batch-clear>取消选择</button>
+              <span class="sp-batchbar__sep"></span>
+              <button class="sp-btn sp-btn--sm"><svg class="sp-ic"><use href="#i-pause"/></svg>暂停</button>
+              <button class="sp-btn sp-btn--sm"><svg class="sp-ic"><use href="#i-play"/></svg>启用</button>
+              <button class="sp-btn sp-btn--sm"><svg class="sp-ic"><use href="#i-globe"/></svg>更换代理</button>
+              <button class="sp-btn sp-btn--sm"><svg class="sp-ic"><use href="#i-archive"/></svg>归档</button>
+              <span class="sp-batchbar__sep"></span>
+              <button class="sp-btn sp-btn--sm sp-btn--danger-plain" data-sp-open="demo-confirm"><svg class="sp-ic"><use href="#i-trash-2"/></svg>删除</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============================================================ 07 行操作菜单 -->
+      <section class="pg-sec" id="s-menu">
+        <div class="pg-sec-head"><span class="pg-sec-no">07</span><span class="pg-sec-title">行操作菜单 · 下拉菜单</span><span class="pg-sec-ep">→ <code>ElDropdown</code></span></div>
+        <div class="pg-sec-desc">点"⋯"展开；危险项放最下面，分隔线隔开，文字用 bad 色。单选菜单用勾选标记当前项。</div>
+        <div class="pg-row">
+          <div class="pg-cell"><span class="pg-cap">行操作（默认 / 悬停 / 聚焦 / 按下 / 禁用 / 危险）</span>
+            <div class="sp-pop sp-menu is-static" style="width:220px">
+              <button class="sp-menu__item"><svg class="sp-ic"><use href="#i-panel-right"/></svg><span class="sp-menu__text">查看详情</span></button>
+              <button class="sp-menu__item is-hover"><svg class="sp-ic"><use href="#i-copy"/></svg><span class="sp-menu__text">复制账号</span></button>
+              <button class="sp-menu__item is-focus"><svg class="sp-ic"><use href="#i-globe"/></svg><span class="sp-menu__text">更换代理</span></button>
+              <button class="sp-menu__item is-pressed"><svg class="sp-ic"><use href="#i-layers"/></svg><span class="sp-menu__text">移动分组</span></button>
+              <button class="sp-menu__item" disabled><svg class="sp-ic"><use href="#i-play"/></svg><span class="sp-menu__text">启用</span><span class="sp-menu__hint">需先授权</span></button>
+              <div class="sp-menu__sep"></div>
+              <button class="sp-menu__item"><svg class="sp-ic"><use href="#i-archive"/></svg><span class="sp-menu__text">归档</span></button>
+              <div class="sp-menu__sep"></div>
+              <button class="sp-menu__item sp-menu__item--danger"><svg class="sp-ic"><use href="#i-trash-2"/></svg><span class="sp-menu__text">删除账号</span></button>
+            </div>
+          </div>
+          <div class="pg-cell"><span class="pg-cap">危险项悬停</span>
+            <div class="sp-pop sp-menu is-static" style="width:200px">
+              <button class="sp-menu__item"><svg class="sp-ic"><use href="#i-square-pen"/></svg><span class="sp-menu__text">编辑</span></button>
+              <button class="sp-menu__item"><svg class="sp-ic"><use href="#i-power"/></svg><span class="sp-menu__text">停用</span></button>
+              <div class="sp-menu__sep"></div>
+              <button class="sp-menu__item sp-menu__item--danger is-hover"><svg class="sp-ic"><use href="#i-trash-2"/></svg><span class="sp-menu__text">删除供应商</span></button>
+            </div>
+          </div>
+          <div class="pg-cell"><span class="pg-cap">单选菜单（带分组标题）</span>
+            <div class="sp-pop sp-menu is-static" style="width:200px">
+              <div class="sp-menu__label">排序方式</div>
+              <button class="sp-menu__item is-checked"><span class="sp-menu__text">今日请求（降序）</span><svg class="sp-ic sp-menu__check"><use href="#i-check"/></svg></button>
+              <button class="sp-menu__item"><span class="sp-menu__text">今日消耗（降序）</span></button>
+              <button class="sp-menu__item"><span class="sp-menu__text">最近使用</span></button>
+            </div>
+          </div>
+          <div class="pg-cell"><span class="pg-cap">可交互：点开试试</span>
+            <div class="sp-dropdown"><button class="sp-btn" data-sp-toggle><svg class="sp-ic"><use href="#i-more-horizontal"/></svg>更多操作</button><div class="sp-pop sp-menu sp-pop--start" data-pg-rowmenu></div></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============================================================ 08 批量操作条 -->
+      <section class="pg-sec" id="s-batch">
+        <div class="pg-sec-head"><span class="pg-sec-no">08</span><span class="pg-sec-title">批量操作条</span><span class="pg-sec-ep">→ 自定义组件</span></div>
+        <div class="pg-sec-desc">勾选后在内容区底部居中浮起（<code class="sp-code">.sp-batchbar-dock</code> 为 sticky，放在表格面板之后）。顺序：已选 N 项 → 取消选择 → 中性按钮 → 分隔线 → 危险按钮。</div>
+        <div class="pg-board" style="align-items:center;background:var(--sp-bg)">
+          <div class="sp-batchbar" style="animation:none">
+            <span class="sp-batchbar__count">已选 <b>12</b> 项</span>
+            <button class="sp-link sp-link--muted">取消选择</button>
+            <span class="sp-batchbar__sep"></span>
+            <button class="sp-btn sp-btn--sm"><svg class="sp-ic"><use href="#i-shield-check"/></svg>批量质检</button>
+            <button class="sp-btn sp-btn--sm is-hover"><svg class="sp-ic"><use href="#i-power"/></svg>停用（悬停）</button>
+            <button class="sp-btn sp-btn--sm is-loading">质检中</button>
+            <span class="sp-batchbar__sep"></span>
+            <button class="sp-btn sp-btn--sm sp-btn--danger-plain"><svg class="sp-ic"><use href="#i-trash-2"/></svg>删除</button>
+          </div>
+          <div class="sp-batchbar" style="animation:none">
+            <span class="sp-batchbar__count">已选 <b>3</b> 个供应商</span>
+            <button class="sp-link sp-link--muted">取消选择</button>
+            <span class="sp-batchbar__sep"></span>
+            <button class="sp-btn sp-btn--sm"><svg class="sp-ic"><use href="#i-wallet"/></svg>批量设置结算比例</button>
+            <span class="sp-batchbar__hint">仅对选中的直属下级生效</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============================================================ 09 分页 -->
+      <section class="pg-sec" id="s-page">
+        <div class="pg-sec-head"><span class="pg-sec-no">09</span><span class="pg-sec-title">分页</span><span class="pg-sec-ep">→ <code>ElPagination</code>（small + background）</span></div>
+        <div class="pg-board">
+          <div class="pg-label-col">
+            <span class="pg-cap">完整</span>
+            <div class="sp-pagination">
+              <span class="sp-pagination__total">共 <b>352</b> 条</span>
+              <button class="sp-select sp-select--sm">20 条/页<svg class="sp-ic sp-select__caret"><use href="#i-chevron-down"/></svg></button>
+              <button class="sp-page-btn" aria-label="上一页"><svg class="sp-ic"><use href="#i-chevron-left"/></svg></button>
+              <button class="sp-page-btn">1</button><span class="sp-page-ellipsis">…</span><button class="sp-page-btn">4</button><button class="sp-page-btn is-active" aria-current="page">5</button><button class="sp-page-btn">6</button><span class="sp-page-ellipsis">…</span><button class="sp-page-btn">18</button>
+              <button class="sp-page-btn" aria-label="下一页"><svg class="sp-ic"><use href="#i-chevron-right"/></svg></button>
+              <span class="sp-pagination__jump">前往<input class="sp-input" value="5" aria-label="页码">页</span>
+            </div>
+            <span class="pg-cap">按钮状态</span>
+            <div class="sp-pagination">
+              <button class="sp-page-btn">默认</button><button class="sp-page-btn is-hover">悬停</button><button class="sp-page-btn is-focus">聚焦</button><button class="sp-page-btn is-pressed">按下</button><button class="sp-page-btn is-active">当前</button><button class="sp-page-btn" disabled>禁用</button>
+            </div>
+            <span class="pg-cap">只有 1 页</span>
+            <div class="sp-pagination"><span class="sp-pagination__total">共 <b>9</b> 条</span><button class="sp-page-btn" disabled aria-label="上一页"><svg class="sp-ic"><use href="#i-chevron-left"/></svg></button><button class="sp-page-btn is-active">1</button><button class="sp-page-btn" disabled aria-label="下一页"><svg class="sp-ic"><use href="#i-chevron-right"/></svg></button></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============================================================ 10 抽屉 -->
+      <section class="pg-sec" id="s-drawer">
+        <div class="pg-sec-head"><span class="pg-sec-no">10</span><span class="pg-sec-title">抽屉</span><span class="pg-sec-ep">→ <code>ElDrawer</code>（size 560，direction rtl）</span></div>
+        <div class="pg-sec-desc">从右侧滑出，宽 560px（较宽内容用 <code class="sp-code">--wide</code> 720px），用于详情和较长表单。下面是定格示意；<button class="sp-link" data-sp-open="demo-drawer">打开真实抽屉</button>，或在评审工具条切到"抽屉打开"。</div>
+        <div class="pg-drawer-frame">
+          <div class="pg-ghost" aria-hidden="true"><span class="sp-skel sp-skel--title"></span><span class="sp-skel sp-skel--block"></span><span class="sp-skel sp-skel--block"></span></div>
+          <div class="sp-overlay sp-overlay--drawer is-static" data-pg-clone="demo-drawer"></div>
+        </div>
+      </section>
+
+      <!-- ============================================================ 11 对话框 -->
+      <section class="pg-sec" id="s-dialog">
+        <div class="pg-sec-head"><span class="pg-sec-no">11</span><span class="pg-sec-title">对话框（420 / 520 / 640）</span><span class="pg-sec-ep">→ <code>ElDialog</code>（width 420 / 520 / 640）</span></div>
+        <div class="pg-sec-desc">短表单和确认用对话框；超过 6 个字段或需要上下文对照时改用抽屉。
+          <button class="sp-link" data-sp-open="demo-dlg-sm">打开 420</button> <button class="sp-link" data-sp-open="demo-dlg">打开 520</button> <button class="sp-link" data-sp-open="demo-dlg-lg">打开 640</button></div>
+        <div class="sp-overlay is-static pg-overlay-frame" style="flex-direction:column;align-items:center;gap:20px">
+          <div class="sp-row" style="align-items:flex-start;gap:20px;flex-wrap:wrap;justify-content:center">
+            <div data-pg-clone="demo-dlg-sm"></div>
+            <div data-pg-clone="demo-dlg"></div>
+          </div>
+          <div data-pg-clone="demo-dlg-lg"></div>
+        </div>
+      </section>
+
+      <!-- ============================================================ 12 危险确认 -->
+      <section class="pg-sec" id="s-confirm">
+        <div class="pg-sec-head"><span class="pg-sec-no">12</span><span class="pg-sec-title">危险确认</span><span class="pg-sec-ep">→ <code>ElMessageBox.confirm</code>（type warning，confirmButtonClass 用 danger）</span></div>
+        <div class="pg-sec-desc">标题写明动作和数量，正文写后果，列出前几项对象，确认按钮用 bad 色并写明动作。<button class="sp-link" data-sp-open="demo-confirm">打开真实确认框</button></div>
+        <div class="sp-overlay is-static pg-overlay-frame" style="gap:20px;flex-wrap:wrap">
+          <div data-pg-clone="demo-confirm"></div>
+          <div class="sp-dialog sp-dialog--sm sp-confirm" style="animation:none" role="alertdialog" aria-label="停用确认">
+            <div class="sp-dialog__body">
+              <span class="sp-confirm__icon sp-confirm__icon--warn"><svg class="sp-ic"><use href="#i-triangle-alert"/></svg></span>
+              <div class="sp-confirm__title">停用供应商"星河数据工作室"？</div>
+              <div class="sp-confirm__text">停用后该供应商及其 2 个下级无法登录，名下 46 个账号暂停调度；可随时重新启用。</div>
+            </div>
+            <div class="sp-dialog__foot"><button class="sp-btn">取消</button><button class="sp-btn sp-btn--primary">停用</button></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============================================================ 13 提醒条 -->
+      <section class="pg-sec" id="s-alert">
+        <div class="pg-sec-head"><span class="pg-sec-no">13</span><span class="pg-sec-title">提醒条</span><span class="pg-sec-ep">→ 自定义 / <code>ElAlert</code></span></div>
+        <div class="sp-alert" role="status"><svg class="sp-ic"><use href="#i-triangle-alert"/></svg><div class="sp-alert__body"><strong>11 个账号需要处理</strong>：7 个已封禁，4 个需重新授权。封禁账号归档后不再占用号池容量。</div><div class="sp-alert__actions"><button class="sp-btn sp-btn--sm">查看封禁账号</button><button class="sp-btn sp-btn--sm">去重新授权</button></div></div>
+        <div class="sp-alert sp-alert--bad" role="alert"><svg class="sp-ic"><use href="#i-circle-x"/></svg><div class="sp-alert__body"><strong>上游网关已离线</strong>：登录态已失效（401），数据停在 16:12，实时指标暂不可用。</div><div class="sp-alert__actions"><button class="sp-btn sp-btn--sm sp-btn--primary"><svg class="sp-ic"><use href="#i-refresh-cw"/></svg>重新连接</button></div></div>
+        <div class="sp-alert sp-alert--info"><svg class="sp-ic"><use href="#i-info"/></svg><div class="sp-alert__body"><strong>只读视图</strong>：你的账号没有下级管理权限，编辑、停用和删除已隐藏。</div><button class="sp-icon-btn sp-alert__close" aria-label="关闭"><svg class="sp-ic"><use href="#i-x"/></svg></button></div>
+        <div class="sp-alert sp-alert--ok"><svg class="sp-ic"><use href="#i-circle-check"/></svg><div class="sp-alert__body"><strong>本月结算已定稿</strong>：12 月结算单已生成，金额不再变化。</div></div>
+        <div class="pg-row"><div class="sp-alert sp-alert--sm sp-alert--plain"><svg class="sp-ic"><use href="#i-info"/></svg><div class="sp-alert__body">紧凑中性提示 .sp-alert--sm.sp-alert--plain：用于面板内的说明</div></div></div>
+      </section>
+
+      <!-- ============================================================ 14 步骤条 -->
+      <section class="pg-sec" id="s-steps">
+        <div class="pg-sec-head"><span class="pg-sec-no">14</span><span class="pg-sec-title">步骤条</span><span class="pg-sec-ep">→ 自定义 / <code>ElSteps</code>（simple）</span></div>
+        <div class="pg-sec-desc">每步四种状态：完成 is-done、进行中 is-active、待办 is-todo、失败 is-error。当前步骤下方展开具体内容。</div>
+        <div class="pg-board">
+          <span class="pg-cap">四种状态</span>
+          <div class="sp-steps">
+            <div class="sp-step is-done"><span class="sp-step__index"><svg class="sp-ic"><use href="#i-check"/></svg></span><div class="sp-step__text"><span class="sp-step__title">完成</span><span class="sp-step__desc">is-done</span></div></div>
+            <div class="sp-step is-active"><span class="sp-step__index">2</span><div class="sp-step__text"><span class="sp-step__title">进行中</span><span class="sp-step__desc">is-active</span></div></div>
+            <div class="sp-step is-error"><span class="sp-step__index"><svg class="sp-ic"><use href="#i-x"/></svg></span><div class="sp-step__text"><span class="sp-step__title">失败</span><span class="sp-step__desc">is-error</span></div></div>
+            <div class="sp-step is-todo"><span class="sp-step__index">4</span><div class="sp-step__text"><span class="sp-step__title">待办</span><span class="sp-step__desc">is-todo</span></div></div>
+          </div>
+        </div>
+        <div class="pg-board">
+          <span class="pg-cap">OAuth 授权：进行中（第 2 步展开内容；第 1 步可回看，悬停变色）</span>
+          <div class="sp-steps">
+            <div class="sp-step is-done"><button class="sp-step__hit is-hover"><span class="sp-step__index"><svg class="sp-ic"><use href="#i-check"/></svg></span><span class="sp-step__text"><span class="sp-step__title">生成授权链接</span><span class="sp-step__desc">16:40 已生成</span></span></button></div>
+            <div class="sp-step is-active"><span class="sp-step__index">2</span><div class="sp-step__text"><span class="sp-step__title">浏览器完成授权</span><span class="sp-step__desc">在代理环境中打开链接</span></div></div>
+            <div class="sp-step is-todo"><span class="sp-step__index">3</span><div class="sp-step__text"><span class="sp-step__title">回填授权码</span><span class="sp-step__desc">粘贴回调地址或 code</span></div></div>
+            <div class="sp-step is-todo"><span class="sp-step__index">4</span><div class="sp-step__text"><span class="sp-step__title">写入号池</span><span class="sp-step__desc">AG-Pro 标准池</span></div></div>
+          </div>
+          <div class="sp-step-body sp-form" style="max-width:640px">
+            <div class="sp-field"><span class="sp-field__label">授权链接</span>
+              <div class="sp-copy"><span class="sp-copy__value"><span>https://accounts.example.com/o/oauth2/auth?client_id=1071••••.apps&amp;redirect_uri=http%3A%2F%2Flocalhost%3A51121&amp;state=7f3a••••</span></span><button class="sp-copy__btn" data-sp-copy><svg class="sp-ic"><use href="#i-copy"/></svg>复制</button></div>
+              <span class="sp-field__help">链接 10 分钟内有效；请在绑定的代理（203.0.113.24）环境中打开。</span></div>
+            <div class="sp-row"><button class="sp-btn sp-btn--primary"><svg class="sp-ic"><use href="#i-external-link"/></svg>打开链接</button><button class="sp-btn">我已完成授权</button><button class="sp-link sp-link--muted">重新生成</button></div>
+          </div>
+        </div>
+        <div class="pg-board">
+          <span class="pg-cap">设备码登录：第 2 步失败</span>
+          <div class="sp-steps sp-steps--sm">
+            <div class="sp-step is-done"><span class="sp-step__index"><svg class="sp-ic"><use href="#i-check"/></svg></span><div class="sp-step__text"><span class="sp-step__title">获取设备码</span></div></div>
+            <div class="sp-step is-error"><span class="sp-step__index"><svg class="sp-ic"><use href="#i-x"/></svg></span><div class="sp-step__text"><span class="sp-step__title">等待确认</span><span class="sp-step__desc" title="expired_token：设备码已过期（15 分钟）">expired_token：设备码已过期</span></div></div>
+            <div class="sp-step is-todo"><span class="sp-step__index">3</span><div class="sp-step__text"><span class="sp-step__title">写入号池</span></div></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============================================================ 15 粘贴区 + 解析预览 -->
+      <section class="pg-sec" id="s-paste">
+        <div class="pg-sec-head"><span class="pg-sec-no">15</span><span class="pg-sec-title">粘贴区 + 解析预览</span><span class="pg-sec-ep">→ 自定义组件（<code>ElInput type=textarea</code> + <code>ElUpload drag</code>）</span></div>
+        <div class="pg-sec-desc">交付、代理导入、Nevermore 批量导入共用。右上角实时显示解析计数；文件可直接拖入。凭据一律脱敏显示。</div>
+        <div class="pg-grid-2">
+          <div class="sp-paste">
+            <div class="sp-paste__head"><span class="sp-paste__label">粘贴凭据</span><span>每行一条：邮箱----refresh_token</span>
+              <span class="sp-paste__count"><span>共 <b>8</b> 行</span><span class="is-ok">有效 <b>6</b></span><span class="is-warn">重复 <b>1</b></span><span class="is-bad">无效 <b>1</b></span></span></div>
+            <textarea class="sp-paste__input" spellcheck="false" aria-label="粘贴凭据">ag-pro-061@example.com----1//0e••••••••••Xk2Q
+ag-pro-062@example.com----1//0g••••••••••Lm7A
+ag-pro-063@example.com----1//0e••••••••••Pq0Z
+ag-pro-062@example.com----1//0g••••••••••Lm7A
+ag-pro-064@example.com----1//0e••••••••••Rt5K
+ag-pro-065@example.com
+ag-pro-066@example.com----1//0g••••••••••Vw3N
+ag-pro-067@example.com----1//0e••••••••••Yb8C</textarea>
+            <div class="sp-paste__foot"><svg class="sp-ic"><use href="#i-file-up"/></svg>拖入 .txt / .json 文件，或<button class="sp-link">选择文件</button><span class="sp-paste__foot-right"><button class="sp-link sp-link--muted">清空</button></span></div>
+            <div class="sp-paste__drop"><svg class="sp-ic"><use href="#i-file-up"/></svg>松开即可导入</div>
+          </div>
+          <div class="sp-parse">
+            <div class="sp-parse__head"><span class="sp-parse__title">解析预览</span>
+              <div class="sp-seg sp-seg--sm"><button class="is-active">全部 <span class="sp-seg__count">8</span></button><button>有效 <span class="sp-seg__count">6</span></button><button>重复 <span class="sp-seg__count">1</span></button><button>无效 <span class="sp-seg__count">1</span></button></div></div>
+            <div class="sp-parse__body">
+              <table class="sp-table sp-table--compact">
+                <colgroup><col style="width:52px"><col><col style="width:168px"><col style="width:190px"></colgroup>
+                <thead><tr><th class="is-line">行</th><th>名称</th><th>凭据</th><th>解析结果</th></tr></thead>
+                <tbody>
+                  <tr><td class="is-line">1</td><td class="mono">ag-pro-061@example.com</td><td class="mono">1//0e••••••Xk2Q</td><td><span class="sp-tag sp-tag--ok">有效</span></td></tr>
+                  <tr><td class="is-line">2</td><td class="mono">ag-pro-062@example.com</td><td class="mono">1//0g••••••Lm7A</td><td><span class="sp-tag sp-tag--ok">有效</span></td></tr>
+                  <tr><td class="is-line">3</td><td class="mono">ag-pro-063@example.com</td><td class="mono">1//0e••••••Pq0Z</td><td><span class="sp-tag sp-tag--ok">有效</span></td></tr>
+                  <tr class="is-dup"><td class="is-line">4</td><td class="mono">ag-pro-062@example.com</td><td class="mono">1//0g••••••Lm7A</td><td><span class="sp-tag sp-tag--warn">重复</span><span class="sp-parse__reason">同第 2 行</span></td></tr>
+                  <tr><td class="is-line">5</td><td class="mono">ag-pro-064@example.com</td><td class="mono">1//0e••••••Rt5K</td><td><span class="sp-tag sp-tag--ok">有效</span></td></tr>
+                  <tr class="is-invalid"><td class="is-line">6</td><td class="mono">ag-pro-065@example.com</td><td class="sp-text-muted">—</td><td><span class="sp-tag sp-tag--bad">无效</span><span class="sp-parse__reason" title="缺少 refresh_token">缺少 refresh_token</span></td></tr>
+                  <tr><td class="is-line">7</td><td class="mono">ag-pro-066@example.com</td><td class="mono">1//0g••••••Vw3N</td><td><span class="sp-tag sp-tag--ok">有效</span></td></tr>
+                  <tr><td class="is-line">8</td><td class="mono">ag-pro-067@example.com</td><td class="mono">1//0e••••••Yb8C</td><td><span class="sp-tag sp-tag--ok">有效</span></td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="sp-parse__foot"><span>将导入 6 条，跳过 2 条</span><span>重复按"邮箱"判定</span></div>
+          </div>
+        </div>
+        <div class="pg-grid-4">
+          <div class="pg-cell pg-cell--fill"><span class="pg-cap">空 + 聚焦</span><div class="sp-paste is-focus"><div class="sp-paste__head"><span class="sp-paste__label">粘贴代理</span><span class="sp-paste__count"><span>共 <b>0</b> 行</span></span></div><textarea class="sp-paste__input" style="min-height:120px" placeholder="每行一个：协议://用户名:密码@主机:端口&#10;例：socks5://user:••••@203.0.113.5:1080" aria-label="粘贴代理"></textarea><div class="sp-paste__foot"><svg class="sp-ic"><use href="#i-file-up"/></svg>拖入文件或<button class="sp-link">选择文件</button></div></div></div>
+          <div class="pg-cell pg-cell--fill"><span class="pg-cap">拖入中 is-dragover</span><div class="sp-paste is-dragover"><div class="sp-paste__head"><span class="sp-paste__label">粘贴代理</span><span class="sp-paste__count"><span>共 <b>0</b> 行</span></span></div><textarea class="sp-paste__input" style="min-height:120px" aria-label="粘贴代理"></textarea><div class="sp-paste__foot">拖入文件</div><div class="sp-paste__drop"><svg class="sp-ic"><use href="#i-file-up"/></svg>松开即可导入 2 个文件</div></div></div>
+          <div class="pg-cell pg-cell--fill"><span class="pg-cap">错误 is-error</span><div class="sp-field is-error"><div class="sp-paste is-error"><div class="sp-paste__head"><span class="sp-paste__label">粘贴凭据</span><span class="sp-paste__count"><span class="is-bad">无效 <b>3</b></span></span></div><textarea class="sp-paste__input" style="min-height:120px" aria-label="粘贴凭据">not-a-credential
+foo bar
+12345</textarea><div class="sp-paste__foot">拖入文件</div></div><span class="sp-field__error"><svg class="sp-ic"><use href="#i-circle-alert"/></svg>没有识别出有效凭据，请检查格式</span></div></div>
+          <div class="pg-cell pg-cell--fill"><span class="pg-cap">禁用 is-disabled（任务执行中）</span><div class="sp-paste is-disabled"><div class="sp-paste__head"><span class="sp-paste__label">粘贴凭据</span><span class="sp-paste__count"><span>共 <b>12</b> 行</span></span></div><textarea class="sp-paste__input" style="min-height:120px" disabled aria-label="粘贴凭据">ag-pro-061@example.com----1//0e••••Xk2Q
+…</textarea><div class="sp-paste__foot">导入进行中，暂不可编辑</div></div></div>
+        </div>
+      </section>
+
+      <!-- ============================================================ 16 任务结果列表 -->
+      <section class="pg-sec" id="s-results">
+        <div class="pg-sec-head"><span class="pg-sec-no">16</span><span class="pg-sec-title">任务结果列表</span><span class="pg-sec-ep">→ 自定义组件</span></div>
+        <div class="pg-grid-2">
+          <div class="pg-cell pg-cell--fill"><span class="pg-cap">已完成：成功 / 失败汇总 + 重试失败项</span>
+            <div class="sp-results">
+              <div class="sp-results__head">
+                <span class="sp-results__stat is-ok"><svg class="sp-ic"><use href="#i-circle-check"/></svg>成功 <b>9</b></span>
+                <span class="sp-results__stat is-bad"><svg class="sp-ic"><use href="#i-circle-x"/></svg>失败 <b>2</b></span>
+                <span class="sp-results__meta">共 11 条 · 用时 12.4 秒</span>
+                <div class="sp-results__actions"><button class="sp-btn sp-btn--sm"><svg class="sp-ic"><use href="#i-rotate-ccw"/></svg>重试失败项</button><button class="sp-btn sp-btn--sm sp-btn--ghost"><svg class="sp-ic"><use href="#i-download"/></svg>导出</button></div>
+              </div>
+              <div class="sp-results__list">
+                <div class="sp-result is-bad"><svg class="sp-ic"><use href="#i-circle-x"/></svg><span class="sp-result__name">ag-pro-065@example.com</span><span class="sp-result__meta">第 6 行</span><span class="sp-result__time">0.4s</span><span class="sp-result__msg" title="invalid_grant：refresh_token 已失效或被撤销">invalid_grant：refresh_token 已失效或被撤销</span></div>
+                <div class="sp-result is-bad"><svg class="sp-ic"><use href="#i-circle-x"/></svg><span class="sp-result__name">ag-pro-068@example.com</span><span class="sp-result__meta">第 9 行</span><span class="sp-result__time">10.0s</span><span class="sp-result__msg" title="代理连接超时：198.51.100.33:1080 在 10 秒内无响应">代理连接超时：198.51.100.33:1080 在 10 秒内无响应</span></div>
+                <div class="sp-result is-ok"><svg class="sp-ic"><use href="#i-circle-check"/></svg><span class="sp-result__name">ag-pro-061@example.com</span><span class="sp-result__meta">AG-Pro 标准池</span><span class="sp-result__time">1.2s</span><span class="sp-result__msg">已写入号池，并发 3</span></div>
+                <div class="sp-result is-ok"><svg class="sp-ic"><use href="#i-circle-check"/></svg><span class="sp-result__name">ag-pro-062@example.com</span><span class="sp-result__meta">AG-Pro 标准池</span><span class="sp-result__time">1.1s</span><span class="sp-result__msg">已写入号池，并发 3</span></div>
+                <div class="sp-result is-ok"><svg class="sp-ic"><use href="#i-circle-check"/></svg><span class="sp-result__name">ag-pro-063@example.com</span><span class="sp-result__meta">AG-Pro 标准池</span><span class="sp-result__time">0.9s</span><span class="sp-result__msg">已写入号池，并发 3</span></div>
+              </div>
+            </div>
+          </div>
+          <div class="pg-cell pg-cell--fill"><span class="pg-cap">进行中：进度条 + 逐项状态</span>
+            <div class="sp-results">
+              <div class="sp-results__head">
+                <span class="sp-results__stat is-run"><svg class="sp-ic sp-ic--spin"><use href="#i-loader-circle"/></svg>处理中 <b>7</b><span class="sp-text-muted">/ 12</span></span>
+                <span class="sp-results__stat is-ok"><svg class="sp-ic"><use href="#i-circle-check"/></svg>成功 <b>6</b></span>
+                <span class="sp-results__stat is-bad"><svg class="sp-ic"><use href="#i-circle-x"/></svg>失败 <b>1</b></span>
+                <div class="sp-results__actions"><button class="sp-btn sp-btn--sm sp-btn--danger-plain"><svg class="sp-ic"><use href="#i-circle-pause"/></svg>停止</button></div>
+              </div>
+              <div class="sp-results__progress"><span class="sp-bar sp-bar--md"><i class="sp-c-accent" style="width:58%"></i></span></div>
+              <div class="sp-results__list">
+                <div class="sp-result is-run"><svg class="sp-ic"><use href="#i-loader-circle"/></svg><span class="sp-result__name">ag-pro-068@example.com</span><span class="sp-result__meta">第 8 行</span><span class="sp-result__time">3.1s</span><span class="sp-result__msg">正在校验凭据…</span></div>
+                <div class="sp-result is-wait"><svg class="sp-ic"><use href="#i-clock"/></svg><span class="sp-result__name">ag-pro-069@example.com</span><span class="sp-result__meta">第 9 行</span><span class="sp-result__time">—</span><span class="sp-result__msg">排队中</span></div>
+                <div class="sp-result is-wait"><svg class="sp-ic"><use href="#i-clock"/></svg><span class="sp-result__name">ag-pro-070@example.com</span><span class="sp-result__meta">第 10 行</span><span class="sp-result__time">—</span><span class="sp-result__msg">排队中</span></div>
+                <div class="sp-result is-bad"><svg class="sp-ic"><use href="#i-circle-x"/></svg><span class="sp-result__name">ag-pro-065@example.com</span><span class="sp-result__meta">第 6 行</span><span class="sp-result__time">0.4s</span><span class="sp-result__msg" title="invalid_grant：refresh_token 已失效或被撤销">invalid_grant：refresh_token 已失效或被撤销</span></div>
+                <div class="sp-result is-ok"><svg class="sp-ic"><use href="#i-circle-check"/></svg><span class="sp-result__name">ag-pro-064@example.com</span><span class="sp-result__meta">AG-Pro 标准池</span><span class="sp-result__time">1.0s</span><span class="sp-result__msg">已写入号池，并发 3</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============================================================ 17 分段选择 -->
+      <section class="pg-sec" id="s-seg">
+        <div class="pg-sec-head"><span class="pg-sec-no">17</span><span class="pg-sec-title">分段选择</span><span class="pg-sec-ep">→ <code>ElRadioGroup</code>（按钮样式）/ <code>ElSegmented</code></span></div>
+        <div class="pg-board">
+          <div class="pg-label-col">
+            <span class="pg-cap">时间窗（常规）</span>
+            <div class="sp-seg" role="group" aria-label="时间窗"><button>近 1 小时</button><button>近 6 小时</button><button class="is-active" aria-pressed="true">今日</button><button>昨日</button><button>近 7 天</button><button>近 30 天</button></div>
+            <span class="pg-cap">状态</span>
+            <div class="sp-seg"><button>默认</button><button class="is-hover">悬停</button><button class="is-focus">聚焦</button><button class="is-pressed">按下</button><button class="is-active">选中</button><button disabled>禁用</button></div>
+            <span class="pg-cap">紧凑 + 计数</span>
+            <div class="sp-seg sp-seg--sm"><button class="is-active">全部 <span class="sp-seg__count">8</span></button><button>有效 <span class="sp-seg__count">6</span></button><button>无效 <span class="sp-seg__count">1</span></button></div>
+            <span class="pg-cap">整体禁用</span>
+            <div class="sp-seg is-disabled"><button class="is-active">24 小时</button><button>72 小时</button><button>7 天</button></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============================================================ 18 表单控件 -->
+      <section class="pg-sec" id="s-form">
+        <div class="pg-sec-head"><span class="pg-sec-no">18</span><span class="pg-sec-title">表单控件</span><span class="pg-sec-ep">→ Element Plus 覆盖样式（<code>ElInput / ElSelect / ElInputNumber / ElSwitch / ElCheckbox / ElRadio</code>）</span></div>
+        <div class="pg-sec-desc">高 32px，标签在控件上方 12px；错误文案在控件下方，bad 色。</div>
+        <div class="pg-board">
+          <div class="pg-sub">输入框</div>
+          <div class="pg-grid-6">
+            <label class="sp-field"><span class="sp-field__label">默认</span><input class="sp-input" placeholder="备注名，例如 华东-01"></label>
+            <label class="sp-field"><span class="sp-field__label">悬停</span><input class="sp-input is-hover" value="华东-01"></label>
+            <label class="sp-field"><span class="sp-field__label">聚焦</span><input class="sp-input is-focus" value="华东-01"></label>
+            <label class="sp-field"><span class="sp-field__label">禁用</span><input class="sp-input" disabled value="系统分配"></label>
+            <label class="sp-field"><span class="sp-field__label">只读</span><input class="sp-input mono" readonly value="acc_7f3a9c21"></label>
+            <label class="sp-field is-error"><span class="sp-field__label is-required">错误</span><input class="sp-input" value="ag-pro-061"><span class="sp-field__error"><svg class="sp-ic"><use href="#i-circle-alert"/></svg>请输入有效邮箱</span></label>
+          </div>
+          <div class="pg-sub">下拉 / 多选 / 数字 / 搜索 / 前后缀</div>
+          <div class="pg-grid-4">
+            <div class="sp-field"><span class="sp-field__label">下拉（展开）</span>
+              <div class="sp-dropdown sp-dropdown--block" data-sp-select data-pg-pin><button class="sp-select" data-sp-toggle><span class="sp-select__value">AG-Pro 标准池</span><svg class="sp-ic sp-select__caret"><use href="#i-chevron-down"/></svg></button>
+                <div class="sp-pop sp-menu"><button class="sp-menu__item"><span class="sp-menu__text">AG-Ultra 主池</span><span class="sp-menu__hint">228 / 300</span></button><button class="sp-menu__item is-checked"><span class="sp-menu__text">AG-Pro 标准池</span><svg class="sp-ic sp-menu__check"><use href="#i-check"/></svg></button><button class="sp-menu__item is-hover"><span class="sp-menu__text">AG-Free 备用池</span><span class="sp-menu__hint">32 / 80</span></button><button class="sp-menu__item" disabled><span class="sp-menu__text">AG-Legacy（已满）</span></button></div></div></div>
+            <div class="sp-field"><span class="sp-field__label">下拉（占位 / 禁用 / 错误）</span>
+              <button class="sp-select sp-select--block is-placeholder"><span class="sp-select__value">请选择代理</span><svg class="sp-ic sp-select__caret"><use href="#i-chevron-down"/></svg></button>
+              <button class="sp-select sp-select--block" disabled><span class="sp-select__value">自动分配</span><svg class="sp-ic sp-select__caret"><use href="#i-chevron-down"/></svg></button>
+              <button class="sp-select sp-select--block is-error"><span class="sp-select__value">203.0.113.5（已失效）</span><svg class="sp-ic sp-select__caret"><use href="#i-chevron-down"/></svg></button></div>
+            <div class="sp-field"><span class="sp-field__label">多选</span>
+              <button class="sp-select sp-select--block sp-select--multi"><span class="sp-select__value"><span class="sp-chip">gemini-3-pro-preview<span class="sp-chip__close" aria-hidden="true"><svg class="sp-ic"><use href="#i-x"/></svg></span></span><span class="sp-chip">claude-sonnet-4-5<span class="sp-chip__close" aria-hidden="true"><svg class="sp-ic"><use href="#i-x"/></svg></span></span><span class="sp-chip sp-chip--more">+2</span></span><svg class="sp-ic sp-select__caret"><use href="#i-chevron-down"/></svg></button>
+              <span class="sp-field__label" style="margin-top:6px">搜索框</span>
+              <label class="sp-search" style="width:100%"><svg class="sp-ic"><use href="#i-search"/></svg><input class="sp-input" value="203.0.113" aria-label="搜索"><button class="sp-icon-btn sp-icon-btn--sm sp-search__clear" aria-label="清除"><svg class="sp-ic sp-ic--sm"><use href="#i-x"/></svg></button></label></div>
+            <div class="sp-field"><span class="sp-field__label">数字输入（默认 / 聚焦 / 禁用 / 错误）</span>
+              <div class="sp-row sp-row--wrap"><div class="sp-number"><button aria-label="减少"><svg class="sp-ic"><use href="#i-minus"/></svg></button><input type="number" value="3" min="1" max="10" aria-label="并发"><button aria-label="增加"><svg class="sp-ic"><use href="#i-plus"/></svg></button></div>
+                <div class="sp-number is-focus"><button aria-label="减少"><svg class="sp-ic"><use href="#i-minus"/></svg></button><input type="number" value="4" aria-label="并发"><button aria-label="增加"><svg class="sp-ic"><use href="#i-plus"/></svg></button></div>
+                <div class="sp-number is-disabled"><button disabled aria-label="减少"><svg class="sp-ic"><use href="#i-minus"/></svg></button><input type="number" value="2" disabled aria-label="并发"><button disabled aria-label="增加"><svg class="sp-ic"><use href="#i-plus"/></svg></button></div>
+                <div class="sp-number is-error"><button aria-label="减少"><svg class="sp-ic"><use href="#i-minus"/></svg></button><input type="number" value="12" aria-label="并发"><button aria-label="增加"><svg class="sp-ic"><use href="#i-plus"/></svg></button></div></div>
+              <span class="sp-field__label" style="margin-top:6px">前后缀</span>
+              <div class="sp-input-group"><span class="sp-input-group__addon">结算比例</span><input class="sp-input num" value="72.5"><span class="sp-input-group__addon">%</span></div></div>
+          </div>
+          <div class="pg-sub">开关 / 复选框 / 单选</div>
+          <div class="pg-label-col">
+            <span class="pg-cap">开关</span>
+            <div class="sp-choice-row">
+              <label class="sp-switch"><input type="checkbox" role="switch"><span class="sp-switch__track"></span>关闭</label>
+              <label class="sp-switch"><input type="checkbox" role="switch" checked><span class="sp-switch__track"></span>开启</label>
+              <label class="sp-switch is-hover"><input type="checkbox" role="switch"><span class="sp-switch__track"></span>悬停</label>
+              <label class="sp-switch is-focus is-checked"><input type="checkbox" role="switch" checked><span class="sp-switch__track"></span>聚焦</label>
+              <label class="sp-switch"><input type="checkbox" role="switch" disabled><span class="sp-switch__track"></span>禁用</label>
+              <label class="sp-switch"><input type="checkbox" role="switch" checked disabled><span class="sp-switch__track"></span>禁用（开）</label>
+            </div>
+            <span class="pg-cap">复选框</span>
+            <div class="sp-choice-row">
+              <label class="sp-check"><input type="checkbox"><span class="sp-check__box"></span>未选</label>
+              <label class="sp-check"><input type="checkbox" checked><span class="sp-check__box"></span>已选</label>
+              <label class="sp-check is-indeterminate"><input type="checkbox"><span class="sp-check__box"></span>半选</label>
+              <label class="sp-check is-hover"><input type="checkbox"><span class="sp-check__box"></span>悬停</label>
+              <label class="sp-check is-focus"><input type="checkbox"><span class="sp-check__box"></span>聚焦</label>
+              <label class="sp-check is-pressed"><input type="checkbox"><span class="sp-check__box"></span>按下</label>
+              <label class="sp-check"><input type="checkbox" disabled><span class="sp-check__box"></span>禁用</label>
+              <label class="sp-check"><input type="checkbox" checked disabled><span class="sp-check__box"></span>禁用（已选）</label>
+              <label class="sp-check is-error"><input type="checkbox"><span class="sp-check__box"></span>错误（未勾选协议）</label>
+            </div>
+            <span class="pg-cap">单选</span>
+            <div class="sp-choice-row">
+              <label class="sp-radio"><input type="radio" name="pg-r" checked><span class="sp-radio__box"></span>OAuth 授权</label>
+              <label class="sp-radio"><input type="radio" name="pg-r"><span class="sp-radio__box"></span>设备码</label>
+              <label class="sp-radio is-hover"><input type="radio" name="pg-r2"><span class="sp-radio__box"></span>悬停</label>
+              <label class="sp-radio is-focus"><input type="radio" name="pg-r3"><span class="sp-radio__box"></span>聚焦</label>
+              <label class="sp-radio"><input type="radio" name="pg-r4" disabled><span class="sp-radio__box"></span>禁用</label>
+            </div>
+          </div>
+          <div class="pg-sub">完整表单（两列，含必填与错误）</div>
+          <div class="sp-form sp-form--cols-2" style="max-width:760px">
+            <label class="sp-field"><span class="sp-field__label is-required">备注名</span><input class="sp-input" value="华南-批次 13"><span class="sp-field__help">只用于展示和搜索</span></label>
+            <div class="sp-field"><span class="sp-field__label is-required">授权分组</span><button class="sp-select sp-select--block"><span class="sp-select__value">AG-Pro 标准池</span><svg class="sp-ic sp-select__caret"><use href="#i-chevron-down"/></svg></button></div>
+            <div class="sp-field"><span class="sp-field__label">每号并发 <small>1–10</small></span><div class="sp-number"><button aria-label="减少"><svg class="sp-ic"><use href="#i-minus"/></svg></button><input type="number" value="3" aria-label="每号并发"><button aria-label="增加"><svg class="sp-ic"><use href="#i-plus"/></svg></button></div></div>
+            <div class="sp-field is-error"><span class="sp-field__label">绑定代理</span><button class="sp-select sp-select--block"><span class="sp-select__value">203.0.113.5:1080（评分 41）</span><svg class="sp-ic sp-select__caret"><use href="#i-chevron-down"/></svg></button><span class="sp-field__error"><svg class="sp-ic"><use href="#i-circle-alert"/></svg>该代理评分低于 60，建议更换</span></div>
+            <label class="sp-field sp-form__full"><span class="sp-field__label">说明</span><textarea class="sp-textarea" placeholder="选填，例如来源批次、交付人"></textarea></label>
+            <div class="sp-field sp-form__full"><label class="sp-switch"><input type="checkbox" role="switch" checked><span class="sp-switch__track"></span>导入后自动启用</label></div>
+            <div class="sp-form__actions sp-form__full"><button class="sp-btn">取消</button><button class="sp-btn sp-btn--primary">保存</button></div>
+          </div>
+          <div class="pg-sub">折叠摘要（可选设置收成一行）</div>
+          <details class="sp-disclosure" style="max-width:760px"><summary><svg class="sp-ic"><use href="#i-chevron-right"/></svg><span class="sp-disclosure__title">可选设置</span><span class="sp-disclosure__summary">备注名：自动 · 并发 3 · 代理：自动分配 · 自动启用：是</span><button class="sp-link" type="button">修改</button></summary><div class="sp-disclosure__body"><span class="pg-cap">展开后放表单字段</span></div></details>
+        </div>
+      </section>
+
+      <!-- ============================================================ 19 复制字段 -->
+      <section class="pg-sec" id="s-copy">
+        <div class="pg-sec-head"><span class="pg-sec-no">19</span><span class="pg-sec-title">复制字段</span><span class="pg-sec-ep">→ 自定义组件（<code>useClipboard</code> + <code>ElMessage</code>）</span></div>
+        <div class="pg-board">
+          <div class="pg-grid-3">
+            <div class="sp-field"><span class="sp-field__label">授权链接（默认，点复制试试）</span><div class="sp-copy"><span class="sp-copy__value"><span>https://accounts.example.com/o/oauth2/auth?client_id=1071••••.apps&amp;state=7f3a••••</span></span><button class="sp-copy__btn" data-sp-copy><svg class="sp-ic"><use href="#i-copy"/></svg>复制</button></div></div>
+            <div class="sp-field"><span class="sp-field__label">悬停 / 聚焦</span><div class="sp-copy"><span class="sp-copy__value"><span>beichen</span></span><button class="sp-copy__btn is-hover"><svg class="sp-ic"><use href="#i-copy"/></svg>复制</button></div><div class="sp-copy"><span class="sp-copy__value"><span>xinghe</span></span><button class="sp-copy__btn is-focus"><svg class="sp-ic"><use href="#i-copy"/></svg>复制</button></div></div>
+            <div class="sp-field"><span class="sp-field__label">已复制</span><div class="sp-copy is-copied"><span class="sp-copy__value"><span>1//0e••••••Xk2Q</span></span><button class="sp-copy__btn"><svg class="sp-ic"><use href="#i-check"/></svg>已复制</button></div></div>
+            <div class="sp-field"><span class="sp-field__label">设备码（大号）</span><div class="sp-copy sp-copy--lg"><span class="sp-copy__value"><span>WDJB-MJHT</span></span><button class="sp-copy__btn" data-sp-copy><svg class="sp-ic"><use href="#i-copy"/></svg>复制</button></div></div>
+            <div class="sp-field" style="grid-column:span 2"><span class="sp-field__label">RT（多行，已脱敏）</span><div class="sp-copy sp-copy--block"><span class="sp-copy__value">1//0eAbC••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••Xk2Q</span><button class="sp-copy__btn" data-sp-copy><svg class="sp-ic"><use href="#i-copy"/></svg>复制</button></div></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============================================================ 20 状态标签与小图 -->
+      <section class="pg-sec" id="s-status">
+        <div class="pg-sec-head"><span class="pg-sec-no">20</span><span class="pg-sec-title">状态标签 · 计数徽标 · 负载条 · 堆叠条 · 走势线 · 色块</span><span class="pg-sec-ep">→ 自定义组件（<code>ElTag</code> 覆盖）</span></div>
+        <div class="pg-sec-desc">下表由 <code class="sp-code">SP.STATUS</code> 生成，即 DESIGN 3.4 的全部口径；页面里用 <code class="sp-code">SP.tag('account', 'needs_auth')</code> 输出，保证文案和颜色一致。</div>
+        <div class="pg-grid-2">
+          <div class="sp-panel">
+            <div class="sp-panel__head"><span class="sp-panel__title">状态口径（DESIGN 3.4）</span><span class="sp-panel__meta">原始值 → 中文标签 / 语义色</span></div>
+            <table class="sp-table sp-table--compact pg-status-table"><colgroup><col style="width:96px"><col><col style="width:110px"><col style="width:76px"></colgroup>
+              <thead><tr><th>对象</th><th>原始值</th><th>标签</th><th>语义</th></tr></thead><tbody id="pg-status-body"></tbody></table>
+          </div>
+          <div class="pg-board">
+            <div class="pg-sub">状态标签变体</div>
+            <div class="pg-row pg-row--center"><span class="sp-tag sp-tag--ok">ok</span><span class="sp-tag sp-tag--warn">warn</span><span class="sp-tag sp-tag--bad">bad</span><span class="sp-tag sp-tag--accent">accent</span><span class="sp-tag sp-tag--neutral">中性</span><span class="sp-tag sp-tag--outline">中性描边（层级）</span><span class="sp-tag sp-tag--ok sp-tag--nodot">无圆点</span><span class="sp-tag sp-tag--warn num">76%</span></div>
+            <div class="pg-sub">计数徽标</div>
+            <div class="pg-row pg-row--center"><span class="sp-badge">11</span><span class="sp-badge">128</span><span class="sp-badge sp-badge--neutral">58</span><span class="sp-badge sp-badge--accent">3</span><span class="sp-badge sp-badge--solid">7</span><span class="sp-badge sp-badge--dot" aria-label="有更新"></span></div>
+            <div class="pg-sub">负载条（阈值：&lt;70% ok，70–89% warn，≥90% bad）</div>
+            <div class="sp-stack-v" style="gap:8px">
+              <div class="sp-load"><span class="sp-load__val">32 <small>/ 80</small></span><span class="sp-bar sp-bar--md"><i class="sp-c-ok" style="width:40%"></i></span><span class="sp-tag sp-tag--ok num">40%</span></div>
+              <div class="sp-load"><span class="sp-load__val">228 <small>/ 300</small></span><span class="sp-bar sp-bar--md"><i class="sp-c-warn" style="width:76%"></i></span><span class="sp-tag sp-tag--warn num">76%</span></div>
+              <div class="sp-load"><span class="sp-load__val">276 <small>/ 300</small></span><span class="sp-bar sp-bar--md"><i class="sp-c-bad" style="width:92%"></i></span><span class="sp-tag sp-tag--bad num">92%</span></div>
+              <div class="pg-row pg-row--center"><span class="pg-cap">细条 4px</span><span class="sp-bar" style="width:160px"><i style="width:62%"></i></span><span class="pg-cap">粗条 8px</span><span class="sp-bar sp-bar--lg" style="width:160px"><i class="sp-c-accent-2" style="width:48%"></i></span></div>
+            </div>
+            <div class="pg-sub">堆叠条 + 图例（模型按 m1–m7 固定顺序）</div>
+            <div class="sp-stack"><i class="sp-c-m2" style="width:41.2%" title="claude-sonnet-4-5 41.2%"></i><i class="sp-c-m1" style="width:27.5%" title="gemini-3-pro-preview 27.5%"></i><i class="sp-c-m5" style="width:16.8%" title="claude-opus-4-1 16.8%"></i><i class="sp-c-m3" style="width:9.1%" title="gemini-2.5-flash 9.1%"></i><i class="sp-c-m4" style="width:5.4%" title="gemini-2.5-pro 5.4%"></i></div>
+            <div class="sp-legend"><span><i class="sp-sw sp-c-m1"></i><span class="mono">gemini-3-pro-preview</span></span><span><i class="sp-sw sp-c-m2"></i><span class="mono">claude-sonnet-4-5</span></span><span><i class="sp-sw sp-c-m3"></i><span class="mono">gemini-2.5-flash</span></span><span><i class="sp-sw sp-c-m4"></i><span class="mono">gemini-2.5-pro</span></span><span><i class="sp-sw sp-c-m5"></i><span class="mono">claude-opus-4-1</span></span><span><i class="sp-sw sp-c-m6"></i><span class="mono">gemini-3-flash</span></span><span><i class="sp-sw sp-c-m7"></i><span class="mono">claude-haiku-4-5</span></span></div>
+            <div class="pg-sub">走势线 / 图例线</div>
+            <div class="pg-grid-3"><div class="pg-cell pg-cell--fill"><span class="pg-cap">面积 accent</span><div data-pg-spark="rpm"></div></div><div class="pg-cell pg-cell--fill"><span class="pg-cap">累计线 accent</span><div data-pg-spark="req"></div></div><div class="pg-cell pg-cell--fill"><span class="pg-cap">面积 accent-2</span><div data-pg-spark="amt"></div></div></div>
+            <div class="sp-legend"><span><i class="sp-sw sp-c-accent"></i>请求数</span><span><i class="sp-legend__line sp-c-bad"></i>失败数</span><span><i class="sp-sw sp-sw--round sp-c-ok"></i>圆形色块</span></div>
+            <div class="pg-sub">排行条</div>
+            <div class="sp-rank">
+              <div class="sp-rank__row"><span class="sp-rank__name mono">gemini-3-pro-preview</span><span class="sp-rank__track"><i class="sp-c-m1" style="width:100%"></i></span><span class="sp-rank__val"><b>186,240</b> $611.40</span></div>
+              <div class="sp-rank__row"><span class="sp-rank__name mono">claude-sonnet-4-5</span><span class="sp-rank__track"><i class="sp-c-m2" style="width:92%"></i></span><span class="sp-rank__val"><b>171,520</b> $702.85</span></div>
+              <div class="sp-rank__row"><span class="sp-rank__name mono">gemini-2.5-flash</span><span class="sp-rank__track"><i class="sp-c-m3" style="width:85%"></i></span><span class="sp-rank__val"><b>158,930</b> $96.30</span></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============================================================ 21 空状态 / 骨架 / 错误态 -->
+      <section class="pg-sec" id="s-empty">
+        <div class="pg-sec-head"><span class="pg-sec-no">21</span><span class="pg-sec-title">空状态 · 加载骨架 · 错误态</span><span class="pg-sec-ep">→ 自定义组件 / <code>ElSkeleton</code> / <code>ElEmpty</code></span></div>
+        <div class="pg-sec-desc">空状态 = 图标 + 一句说明 + 一个引导按钮；加载用骨架屏，不用全屏转圈。</div>
+        <div class="pg-grid-4">
+          <div class="sp-panel"><div class="sp-panel__head"><span class="sp-panel__title">空状态</span></div>
+            <div class="sp-empty"><span class="sp-empty__icon"><svg class="sp-ic"><use href="#i-inbox"/></svg></span><span class="sp-empty__title">号池里还没有账号</span><span class="sp-empty__desc">先去交付页导入凭据，导入成功后会出现在这里。</span><div class="sp-empty__actions"><button class="sp-btn sp-btn--primary"><svg class="sp-ic"><use href="#i-upload-cloud"/></svg>去交付</button></div></div></div>
+          <div class="sp-panel"><div class="sp-panel__head"><span class="sp-panel__title">筛选无结果</span></div>
+            <div class="sp-empty"><span class="sp-empty__icon"><svg class="sp-ic"><use href="#i-search"/></svg></span><span class="sp-empty__title">没有符合条件的账号</span><span class="sp-empty__desc">当前筛选：需重新授权 · AG-Free 备用池</span><div class="sp-empty__actions"><button class="sp-btn">清除筛选</button></div></div></div>
+          <div class="sp-panel"><div class="sp-panel__head"><span class="sp-panel__title">错误态</span></div>
+            <div class="sp-empty sp-empty--error"><span class="sp-empty__icon"><svg class="sp-ic"><use href="#i-circle-x"/></svg></span><span class="sp-empty__title">数据加载失败</span><span class="sp-empty__code" title="GET /api/accounts → 502 Bad Gateway">GET /api/accounts → 502 Bad Gateway</span><div class="sp-empty__actions"><button class="sp-btn"><svg class="sp-ic"><use href="#i-refresh-cw"/></svg>重试</button></div></div></div>
+          <div class="sp-panel"><div class="sp-panel__head"><span class="sp-panel__title">全部正常</span></div>
+            <div class="sp-empty sp-empty--ok"><span class="sp-empty__icon"><svg class="sp-ic"><use href="#i-circle-check"/></svg></span><span class="sp-empty__title">没有需要处理的账号</span><span class="sp-empty__desc">需重新授权和已封禁都为 0。</span></div></div>
+        </div>
+        <div class="pg-grid-2">
+          <div class="pg-cell pg-cell--fill"><span class="pg-cap">加载骨架 · 指标条</span>
+            <div class="sp-metrics">
+              <div class="sp-metric"><span class="sp-skel sp-skel--text" style="width:50%"></span><span class="sp-skel sp-skel--value"></span><span class="sp-skel sp-skel--text" style="width:80%"></span></div>
+              <div class="sp-metric"><span class="sp-skel sp-skel--text" style="width:40%"></span><span class="sp-skel sp-skel--value"></span><span class="sp-skel sp-skel--text" style="width:70%"></span></div>
+              <div class="sp-metric"><span class="sp-skel sp-skel--text" style="width:55%"></span><span class="sp-skel sp-skel--value"></span><span class="sp-skel sp-skel--text" style="width:60%"></span></div>
+            </div></div>
+          <div class="pg-cell pg-cell--fill"><span class="pg-cap">加载骨架 · 表格</span>
+            <div class="sp-panel"><table class="sp-table"><thead><tr><th style="width:40%">账号</th><th>状态</th><th class="is-num">今日请求</th></tr></thead><tbody>
+              <tr><td><span class="sp-skel sp-skel--text" style="width:80%"></span></td><td><span class="sp-skel sp-skel--text" style="width:52px"></span></td><td><span class="sp-skel sp-skel--text" style="width:48px;margin-left:auto"></span></td></tr>
+              <tr><td><span class="sp-skel sp-skel--text" style="width:65%"></span></td><td><span class="sp-skel sp-skel--text" style="width:52px"></span></td><td><span class="sp-skel sp-skel--text" style="width:40px;margin-left:auto"></span></td></tr>
+              <tr><td><span class="sp-skel sp-skel--text" style="width:72%"></span></td><td><span class="sp-skel sp-skel--text" style="width:52px"></span></td><td><span class="sp-skel sp-skel--text" style="width:56px;margin-left:auto"></span></td></tr>
+            </tbody></table></div></div>
+        </div>
+      </section>
+
+      <!-- ============================================================ 22 消息提示 -->
+      <section class="pg-sec" id="s-toast">
+        <div class="pg-sec-head"><span class="pg-sec-no">22</span><span class="pg-sec-title">消息提示 · Tooltip</span><span class="pg-sec-ep">→ <code>ElMessage</code>（顶部居中）/ <code>ElTooltip</code></span></div>
+        <div class="pg-board">
+          <div class="pg-row pg-row--center">
+            <div class="sp-toast sp-toast--success is-static"><svg class="sp-ic"><use href="#i-circle-check"/></svg><span>已暂停 2 个账号</span></div>
+            <div class="sp-toast sp-toast--warn is-static"><svg class="sp-ic"><use href="#i-triangle-alert"/></svg><span>3 条凭据重复，已跳过</span></div>
+            <div class="sp-toast sp-toast--error is-static"><svg class="sp-ic"><use href="#i-circle-x"/></svg><span>删除失败：账号仍有在途请求</span></div>
+          </div>
+          <div class="pg-row pg-row--center">
+            <button class="sp-btn sp-btn--sm" data-sp-toast="success" data-text="已暂停 2 个账号">弹成功</button>
+            <button class="sp-btn sp-btn--sm" data-sp-toast="warn" data-text="3 条凭据重复，已跳过">弹警告</button>
+            <button class="sp-btn sp-btn--sm" data-sp-toast="error" data-text="删除失败：账号仍有在途请求">弹错误</button>
+            <span class="sp-divider sp-divider--v"></span>
+            <span class="sp-tooltip is-static">Tooltip：tip 底色，12px，最宽 320px</span>
+            <button class="sp-btn sp-btn--sm" data-sp-tip="悬停显示的 tooltip（data-sp-tip）">悬停看 tooltip</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============================================================ 23 图标 -->
+      <section class="pg-sec" id="s-icons">
+        <div class="pg-sec-head"><span class="pg-sec-no">23</span><span class="pg-sec-title">图标（lucide，16px，描边 1.75）</span><span class="pg-sec-ep">用法 <code>&lt;svg class="sp-ic"&gt;&lt;use href="#i-search"/&gt;&lt;/svg&gt;</code> · 适配时 <code>lucide:search</code></span></div>
+        <div class="pg-sec-desc">图形取自项目 node_modules/@iconify/json 的 lucide 集，与 Iconify <code class="sp-code">lucide:*</code> 完全一致；旧名（如 upload-cloud、circle-help、trash-2）也可用。</div>
+        <div class="pg-board"><div class="pg-icons" id="pg-icons"></div></div>
+      </section>
+
+      <section class="pg-sec" id="s-patterns">
+        <div class="pg-sec-head"><span class="pg-sec-no">24</span><span class="pg-sec-title">页面共用组合</span><span class="pg-sec-ep">双月区间可操作，其他样例展示布局和状态</span></div>
+        <div class="pg-grid-2">
+          <div class="pg-board">
+            <div class="pg-sub">时间与列表筛选</div>
+            <div class="sp-row sp-row--between">
+              <div class="sp-dropdown">
+                <button class="sp-btn" data-period="custom" id="range-demo">12 月 12 日 至 12 月 18 日</button>
+                <section class="sp-pop sp-pop--start sp-calendar" id="range-panel" aria-label="自定义时间区间"></section>
+              </div>
+              <div class="sp-dropdown"><button class="sp-btn" data-sp-toggle>显示列</button>
+                <div class="sp-pop sp-columns"><div class="sp-stack-v sp-columns__items"><label><input type="checkbox" checked> 实时配额</label><label><input type="checkbox"> 更新时间</label></div></div>
+              </div>
+            </div>
+            <div class="sp-row sp-keywords">常用词<button class="sp-chip sp-keyword" aria-pressed="true">代理</button><button class="sp-chip sp-keyword">封禁</button></div>
+            <details class="sp-disclosure sp-disclosure--row" open><summary><svg class="sp-ic"><use href="#i-chevron-right"/></svg><b>检查<mark>代理</mark>连通性</b><span class="sp-tag sp-tag--neutral">网络</span><span>最近检查失败</span></summary>
+              <div class="sp-answer"><dl><dt>处理步骤</dt><dd>打开代理管理，查看对应节点的检测结果。</dd></dl></div>
+            </details>
+            <div class="sp-inline-result sp-text-bad"><svg class="sp-ic"><use href="#i-circle-x"/></svg>失败 · 连接超时</div>
+            <div class="sp-meter-list" style="width:100%;margin:0"><small>负载</small><div class="sp-bar"><i class="sp-c-ok" style="width:68%"></i></div><b>68%</b></div>
+            <div class="sp-mix"><div class="sp-stack"><i class="sp-c-m1" style="width:65%"></i><i class="sp-c-m2" style="width:35%"></i></div><div class="sp-mix__legend"><span>主池 65%</span><span>标准池 35%</span></div></div>
+            <span class="pg-cap">sp-calendar · sp-columns · sp-menu--scroll · sp-menu--row<br>sp-keywords · sp-disclosure--row · sp-inline-result · sp-meter-list · sp-mix</span>
+          </div>
+          <div class="pg-board">
+            <div class="pg-sub">导入方式与表单</div>
+            <div class="sp-stack-v sp-choice-cards"><button class="sp-choice-card" aria-pressed="true"><svg class="sp-ic"><use href="#i-copy"/></svg><b>粘贴凭据</b><svg class="sp-ic"><use href="#i-check"/></svg><small>输入一条或多条凭据</small></button></div>
+            <label class="sp-radio sp-radio-card"><input type="radio" checked><span class="sp-radio__box"></span><b>子供应商</b><small>可交付账号、查看用量</small></label>
+            <div class="sp-field-pair"><div class="sp-secret"><input class="sp-input" aria-label="示例密码" type="password" readonly placeholder="登录密码"><button class="sp-icon-btn" disabled aria-label="显示密码"><svg class="sp-ic"><use href="#i-eye"/></svg></button></div>
+              <span class="sp-strength" style="--c:var(--sp-warn)" aria-label="强度中等"><i class="is-active"></i><i class="is-active"></i><i></i></span>
+            </div>
+            <div class="sp-select sp-select--multi sp-tag-input"><span class="sp-chip">gemini-2.5-flash</span><input aria-label="模型" placeholder="添加模型"></div>
+            <div class="sp-row sp-field-actions"><label class="sp-field sp-rate-field">结算比例<input class="sp-input" value="75%" readonly></label><span class="sp-name-list">北辰数据、南风科技</span></div>
+            <span class="pg-cap">sp-choice-card · sp-radio-card · sp-field-pair · sp-secret<br>sp-strength · sp-tag-input · sp-field-actions · sp-rate-field · sp-name-list</span>
+          </div>
+        </div>
+        <div class="pg-board">
+          <div class="sp-panel"><div class="sp-tabs sp-tabs--panel"><button class="sp-tab is-active">批量导入</button><button class="sp-tab">任务明细</button></div>
+            <div class="sp-panel__body sp-stack-v"><div id="parse-demo" class="sp-parse"></div>
+              <div class="sp-results sp-results--actions"><div class="sp-result is-bad"><svg class="sp-ic"><use href="#i-circle-x"/></svg><span>ag-pro-061@example.com</span><span>第 3 行</span><span>—</span><span class="sp-result__msg">格式有误</span><span class="sp-link">解决办法</span></div></div>
+              <div class="sp-panel sp-settings-dock" style="position:static"><div class="sp-panel__foot"><div class="sp-settings-dock__summary">自动命名 · 默认并发</div><span>展开设置</span></div></div>
+            </div>
+          </div>
+          <div class="sp-row sp-row--between"><div class="sp-confirm-summary"><b>确认摘要</b>　有效 46 条，跳过 2 条</div><span class="sp-stale">上次更新 16:35</span><span class="sp-empty__http">404</span></div>
+          <span class="pg-cap">sp-viewport--sticky · sp-tabs--panel · SP.hubConnection · SP.parseHead · sp-results--actions · sp-settings-dock · sp-confirm-summary · sp-stale · sp-empty__http</span>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- ==================== 浮层（真实交互用；上面 10–12 节的定格示意由脚本克隆） ==================== -->
+  <div class="sp-overlay sp-overlay--drawer" id="demo-drawer" hidden>
+    <section class="sp-drawer" role="dialog" aria-modal="true" aria-labelledby="demo-drawer-title">
+      <div class="sp-drawer__head">
+        <div class="sp-drawer__titles"><div class="sp-drawer__title" id="demo-drawer-title">ag-pro-051@example.com</div><div class="sp-drawer__desc">AG-Pro 标准池 · 华南-批次 12 · 录入于 2026-12-02</div></div>
+        <span class="sp-tag sp-tag--warn">需重新授权</span>
+        <button class="sp-icon-btn" data-sp-close aria-label="关闭"><svg class="sp-ic"><use href="#i-x"/></svg></button>
+      </div>
+      <div class="sp-drawer__body">
+        <div class="sp-alert sp-alert--sm"><svg class="sp-ic"><use href="#i-triangle-alert"/></svg><div class="sp-alert__body">refresh_token 已失效，重新授权后恢复调度。</div><div class="sp-alert__actions"><button class="sp-btn sp-btn--sm sp-btn--primary">重新授权</button></div></div>
+        <div class="sp-section"><div class="sp-section__title">基本信息</div>
+          <dl class="sp-kv sp-kv--2col"><dt>账号 ID</dt><dd class="mono">acc_7f3a9c21</dd><dt>平台</dt><dd>Antigravity</dd><dt>授权分组</dt><dd>AG-Pro 标准池</dd><dt>每号并发</dt><dd class="num">3</dd><dt>代理</dt><dd class="mono">198.51.100.19:1080</dd><dt>供应商</dt><dd>北辰数据</dd></dl></div>
+        <div class="sp-section"><div class="sp-section__title">今日用量<small>截至 16:42</small></div>
+          <div class="sp-metrics"><div class="sp-metric"><span class="sp-metric__label">请求</span><div class="sp-metric__value">0</div></div><div class="sp-metric"><span class="sp-metric__label">消耗</span><div class="sp-metric__value">$0.00</div></div><div class="sp-metric"><span class="sp-metric__label">累计消耗</span><div class="sp-metric__value">$214.08</div></div></div></div>
+        <div class="sp-section"><div class="sp-section__title">最近错误</div>
+          <dl class="sp-kv"><dt>16:21:07</dt><dd class="is-wrap sp-text-bad">invalid_grant：refresh_token 已失效或被撤销，请重新完成 OAuth 授权</dd><dt>16:20:55</dt><dd class="is-wrap sp-text-bad">invalid_grant：refresh_token 已失效或被撤销</dd></dl></div>
+      </div>
+      <div class="sp-drawer__foot"><span class="sp-drawer__foot-left">更新于 16:42</span><button class="sp-btn" data-sp-close>关闭</button><button class="sp-btn sp-btn--primary">重新授权</button></div>
+    </section>
+  </div>
+
+  <div class="sp-overlay" id="demo-dlg-sm" hidden>
+    <section class="sp-dialog sp-dialog--sm" role="dialog" aria-modal="true" aria-labelledby="demo-dlg-sm-t">
+      <div class="sp-dialog__head"><div class="sp-dialog__titles"><div class="sp-dialog__title" id="demo-dlg-sm-t">修改备注名 · 420</div></div><button class="sp-icon-btn" data-sp-close aria-label="关闭"><svg class="sp-ic"><use href="#i-x"/></svg></button></div>
+      <div class="sp-dialog__body"><label class="sp-field"><span class="sp-field__label">备注名</span><input class="sp-input" value="华南-批次 12"></label></div>
+      <div class="sp-dialog__foot"><button class="sp-btn" data-sp-close>取消</button><button class="sp-btn sp-btn--primary">保存</button></div>
+    </section>
+  </div>
+
+  <div class="sp-overlay" id="demo-dlg" hidden>
+    <section class="sp-dialog" role="dialog" aria-modal="true" aria-labelledby="demo-dlg-t">
+      <div class="sp-dialog__head"><div class="sp-dialog__titles"><div class="sp-dialog__title" id="demo-dlg-t">更换代理 · 520</div><div class="sp-dialog__desc">已选 2 个账号，更换后立即生效</div></div><button class="sp-icon-btn" data-sp-close aria-label="关闭"><svg class="sp-ic"><use href="#i-x"/></svg></button></div>
+      <div class="sp-dialog__body"><div class="sp-form">
+        <div class="sp-field"><span class="sp-field__label is-required">新代理</span><button class="sp-select sp-select--block"><span class="sp-select__value">203.0.113.24:1080（评分 92，已绑 3）</span><svg class="sp-ic sp-select__caret"><use href="#i-chevron-down"/></svg></button></div>
+        <div class="sp-field"><span class="sp-field__label">更换方式</span><div class="sp-choice-row"><label class="sp-radio"><input type="radio" name="pg-dlg" checked><span class="sp-radio__box"></span>全部换到同一个代理</label><label class="sp-radio"><input type="radio" name="pg-dlg"><span class="sp-radio__box"></span>自动均衡分配</label></div></div>
+      </div></div>
+      <div class="sp-dialog__foot"><button class="sp-btn" data-sp-close>取消</button><button class="sp-btn sp-btn--primary">确认更换</button></div>
+    </section>
+  </div>
+
+  <div class="sp-overlay" id="demo-dlg-lg" hidden>
+    <section class="sp-dialog sp-dialog--lg" role="dialog" aria-modal="true" aria-labelledby="demo-dlg-lg-t">
+      <div class="sp-dialog__head"><div class="sp-dialog__titles"><div class="sp-dialog__title" id="demo-dlg-lg-t">批量设置结算比例 · 640</div><div class="sp-dialog__desc">对 3 个直属下级生效，次月 1 日起按新比例结算</div></div><button class="sp-icon-btn" data-sp-close aria-label="关闭"><svg class="sp-ic"><use href="#i-x"/></svg></button></div>
+      <div class="sp-dialog__body"><div class="sp-form sp-form--cols-2">
+        <label class="sp-field"><span class="sp-field__label is-required">结算比例</span><div class="sp-input-group"><input class="sp-input num" value="72.5"><span class="sp-input-group__addon">%</span></div><span class="sp-field__help">上限为你自己的比例 80%</span></label>
+        <div class="sp-field"><span class="sp-field__label">生效时间</span><div class="sp-seg"><button class="is-active">次月 1 日</button><button>立即</button></div></div>
+        <div class="sp-field sp-form__full"><span class="sp-field__label">涉及供应商</span><div class="sp-row sp-row--wrap"><span class="sp-chip">星河数据工作室</span><span class="sp-chip">南风科技</span><span class="sp-chip">青禾网络</span></div></div>
+      </div></div>
+      <div class="sp-dialog__foot"><span class="sp-dialog__foot-left">修改会记录到操作日志</span><button class="sp-btn" data-sp-close>取消</button><button class="sp-btn sp-btn--primary">保存</button></div>
+    </section>
+  </div>
+
+  <div class="sp-overlay" id="demo-confirm" hidden>
+    <section class="sp-dialog sp-dialog--sm sp-confirm" role="alertdialog" aria-modal="true" aria-labelledby="demo-confirm-t">
+      <div class="sp-dialog__body">
+        <span class="sp-confirm__icon"><svg class="sp-ic"><use href="#i-trash-2"/></svg></span>
+        <div class="sp-confirm__title" id="demo-confirm-t">删除 2 个账号？</div>
+        <div class="sp-confirm__text">删除后账号从号池移除，在途请求会被中断，历史用量保留。此操作不可撤销。</div>
+        <ul class="sp-confirm__list"><li>ag-pro-044@example.com</li><li>ag-pro-051@example.com</li></ul>
+      </div>
+      <div class="sp-dialog__foot"><button class="sp-btn" data-sp-close>取消</button><button class="sp-btn sp-btn--danger">删除 2 个账号</button></div>
+    </section>
+  </div>
+</div>
+</div>
+</div>
+
+<script>
+(function () {
+  var HOURLY = [29600, 23600, 18800, 16400, 15200, 17200, 24400, 34800, 44800, 53200, 59600, 63200, 58400, 61600, 65200, 68400, 53930];
+  var KIND = { account: '账号', proxy: '代理', request: '请求', settle: '结算', vendor: '供应商', tier: '供应商层级', role: '角色', conn: '连接' };
+  var TONE = { ok: 'ok', warn: 'warn', bad: 'bad', accent: 'accent', neutral: '中性', outline: '中性描边', none: '无' };
+
+  function rowMenu(kind) {
+    var first = kind === 'needs_auth'
+      ? '<button class="sp-menu__item" disabled><svg class="sp-ic"><use href="#i-play"/></svg><span class="sp-menu__text">启用</span><span class="sp-menu__hint">需先授权</span></button>'
+      : '<button class="sp-menu__item"><svg class="sp-ic"><use href="#i-key-round"/></svg><span class="sp-menu__text">重新授权</span></button>';
+    return '<button class="sp-menu__item"><svg class="sp-ic"><use href="#i-panel-right"/></svg><span class="sp-menu__text">查看详情</span></button>' +
+      '<button class="sp-menu__item"><svg class="sp-ic"><use href="#i-copy"/></svg><span class="sp-menu__text">复制账号</span></button>' +
+      '<button class="sp-menu__item"><svg class="sp-ic"><use href="#i-globe"/></svg><span class="sp-menu__text">更换代理</span></button>' + first +
+      '<div class="sp-menu__sep"></div><button class="sp-menu__item"><svg class="sp-ic"><use href="#i-archive"/></svg><span class="sp-menu__text">归档</span></button>' +
+      '<div class="sp-menu__sep"></div><button class="sp-menu__item sp-menu__item--danger" data-sp-open="demo-confirm"><svg class="sp-ic"><use href="#i-trash-2"/></svg><span class="sp-menu__text">删除账号</span></button>';
+  }
+
+  function renderStatic() {
+    // 色板
+    var cs = getComputedStyle(document.documentElement);
+    document.querySelectorAll('[data-pg-swatches]').forEach(function (box) {
+      box.innerHTML = box.getAttribute('data-pg-swatches').split(/\s+/).map(function (n) {
+        var v = cs.getPropertyValue('--sp-' + n).trim();
+        return '<div class="pg-swatch"><i style="background:var(--sp-' + n + ')"></i><div style="min-width:0"><b>--sp-' + n + '</b><span title="' + SP.esc(v) + '">' + SP.esc(v.length > 40 ? v.slice(0, 38) + '…' : v) + '</span></div></div>';
+      }).join('');
+    });
+  }
+
+  function renderOnce() {
+    const trigger = document.getElementById('range-demo');
+    let dates = [Date.UTC(2026,11,12), Date.UTC(2026,11,18)];
+    const open = SP.dateRange(document.getElementById('range-panel'), dates[1], value => {
+      dates = value;
+      trigger.textContent = dates.map(t => new Date(t).toISOString().slice(0,10)).join(' 至 ');
+    });
+    trigger.onclick = e => {
+      e.stopPropagation();
+      if (trigger.parentElement.classList.contains('is-open')) SP.dropdown(trigger.parentElement, false);
+      else open(dates);
+    };
+    document.getElementById('parse-demo').innerHTML = SP.parseHead([48,46,1,1],0,[0,1,2,3],'仅检查格式和重复项');
+    // 按钮矩阵
+    var variants = [['默认', ''], ['primary', 'sp-btn--primary'], ['danger', 'sp-btn--danger'], ['danger-plain', 'sp-btn--danger-plain'], ['ghost', 'sp-btn--ghost'], ['紧凑 sm', 'sp-btn--sm']];
+    var states = [['默认', ''], ['悬停', 'is-hover'], ['聚焦', 'is-focus'], ['按下', 'is-pressed'], ['禁用', 'disabled'], ['加载', 'is-loading']];
+    var label = { '': '保存', 'sp-btn--primary': '录入账号', 'sp-btn--danger': '删除', 'sp-btn--danger-plain': '删除', 'sp-btn--ghost': '取消', 'sp-btn--sm': '查看' };
+    var icon = { '': 'check', 'sp-btn--primary': 'plus', 'sp-btn--danger': 'trash-2', 'sp-btn--danger-plain': 'trash-2', 'sp-btn--ghost': 'x', 'sp-btn--sm': 'eye' };
+    var h = '<span class="pg-cap"></span><div class="pg-grid-6">' + states.map(function (s) { return '<span class="pg-cap">' + s[0] + (s[1] ? ' · ' + s[1] : '') + '</span>'; }).join('') + '</div>';
+    variants.forEach(function (v) {
+      h += '<span class="pg-cap">' + v[0] + '</span><div class="pg-grid-6">';
+      states.forEach(function (s) {
+        var dis = s[1] === 'disabled';
+        h += '<div><button class="sp-btn ' + v[1] + (s[1] && !dis ? ' ' + s[1] : '') + '"' + (dis ? ' disabled' : '') + '>' + SP.icon(icon[v[1]]) + (s[1] === 'is-loading' ? '处理中' : label[v[1]]) + '</button></div>';
+      });
+      h += '</div>';
+    });
+    document.getElementById('pg-btn-matrix').innerHTML = h;
+
+    // 行操作菜单
+    document.querySelectorAll('[data-pg-rowmenu]').forEach(function (m) { m.innerHTML = rowMenu(m.getAttribute('data-pg-rowmenu')); });
+
+    // 浮层定格示意：克隆真实浮层的内容
+    document.querySelectorAll('[data-pg-clone]').forEach(function (slot) {
+      var src = document.getElementById(slot.getAttribute('data-pg-clone'));
+      var inner = src.firstElementChild.cloneNode(true);
+      inner.removeAttribute('aria-modal'); inner.querySelectorAll('[id]').forEach(function (el) { el.removeAttribute('id'); }); inner.removeAttribute('aria-labelledby');
+      inner.style.animation = 'none';
+      slot.appendChild(inner);
+    });
+
+    // 状态口径表
+    var rows = '';
+    Object.keys(SP.STATUS).forEach(function (k) {
+      var map = SP.STATUS[k], groups = [];
+      Object.keys(map).forEach(function (raw) {
+        var g = groups.filter(function (x) { return x.label === map[raw][0]; })[0];
+        if (g) g.raws.push(raw); else groups.push({ label: map[raw][0], tone: map[raw][1], raws: [raw], first: raw });
+      });
+      groups.forEach(function (g, i) {
+        rows += '<tr><td>' + (i === 0 ? KIND[k] : '') + '</td><td title="' + g.raws.join(' / ') + '">' + SP.esc(g.raws.join(' / ')) + '</td><td>' + SP.tag(k, g.first) + '</td><td class="sp-text-muted">' + TONE[g.tone] + '</td></tr>';
+      });
+    });
+    document.getElementById('pg-status-body').innerHTML = rows;
+
+    // 图标
+    var aliases = SP.iconAliases();
+    document.getElementById('pg-icons').innerHTML = SP.iconNames().filter(function (n) { return !aliases[n]; }).map(function (n) {
+      var al = Object.keys(aliases).filter(function (a) { return aliases[a] === n; });
+      var t = n + (al.length ? '（别名 ' + al.join(' / ') + '）' : '');
+      return '<div class="pg-icon" title="' + t + '">' + SP.icon(n) + '<span>' + n + '</span></div>';
+    }).join('');
+
+    // 小图
+    document.querySelectorAll('[data-pg-gauge]').forEach(function (el) {
+      el.innerHTML = SP.svg.gauge({ cap: 600, step: 50, major: 100, label: '在途并发 412 / 600', segments: [{ v: 228, c: 'accent' }, { v: 152, c: 'accent-2' }, { v: 32, c: 'm3' }] });
+    });
+    var perMin = HOURLY.map(function (v, i) { return i === 16 ? v / 42 : v / 60; });
+    var c1 = 0, cum = HOURLY.map(function (v) { return (c1 += v); });
+    var c2 = 0, amt = HOURLY.map(function (v) { return (c2 += v * 0.0026); });
+    document.querySelectorAll('[data-pg-spark]').forEach(function (el) {
+      var k = el.getAttribute('data-pg-spark');
+      el.innerHTML = k === 'rpm' ? SP.svg.spark(perMin, { slots: 24, fill: true, cls: 'sp-metric__chart' })
+        : k === 'req' ? SP.svg.spark(cum, { slots: 24, cls: 'sp-metric__chart' })
+        : SP.svg.spark(amt, { slots: 24, c: 'accent-2', fill: true, cls: 'sp-metric__chart' });
+    });
+  }
+
+  function renderShellDemos() {
+    document.querySelectorAll('[data-pg-conn]').forEach(function (el) {
+      var k = el.getAttribute('data-pg-conn');
+      el.innerHTML = k === 'agent' ? SP.shell.connHtml({ role: 'agent', conn: 'ok', open: 'conn' }) : SP.shell.connHtml({ role: 'admin', conn: k, open: 'conn' });
+    });
+    document.querySelectorAll('[data-pg-refresh]').forEach(function (el) {
+      el.innerHTML = SP.shell.refreshHtml({ refresh: parseInt(el.getAttribute('data-pg-refresh'), 10), open: 'refresh' });
+    });
+    document.querySelectorAll('[data-pg-user]').forEach(function (el) { el.innerHTML = SP.shell.userHtml({ role: 'admin', open: 'user' }); });
+  }
+
+  var once = false;
+  SP.review({
+    title: '组件总览',
+    states: [
+      { id: 'default', label: '默认' },
+      { id: 'drawer', label: '抽屉打开' },
+      { id: 'dialog', label: '对话框打开' },
+      { id: 'confirm', label: '危险确认打开' },
+      { id: 'toast', label: '消息提示' },
+    ],
+    onChange: function (ctx) {
+      if (!once) { renderOnce(); once = true; }
+      renderStatic();
+      renderShellDemos();
+      SP.check('demo-table', [1, 2]);
+      document.querySelectorAll('[data-pg-pin]').forEach(function (d) { SP.dropdown(d, true, { pin: true }); });
+      var tr = document.getElementById('pg-trunc');
+      if (ctx.state === 'default') SP.tip(tr, null, { pin: true });
+      if (ctx.state === 'drawer') SP.open('demo-drawer');
+      if (ctx.state === 'dialog') SP.open('demo-dlg');
+      if (ctx.state === 'confirm') SP.open('demo-confirm');
+      if (ctx.state === 'toast') { SP.toast('success', '已暂停 2 个账号', { duration: 0 }); SP.toast('warn', '3 条凭据重复，已跳过', { duration: 0 }); SP.toast('error', '删除失败：账号仍有在途请求', { duration: 0 }); }
+    },
+  });
+})();
+</script>
+</body>
+</html>

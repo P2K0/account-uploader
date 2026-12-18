@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>星枢 · 异常页</title>
+<link rel="stylesheet" href="../shared/starpivot-b.css">
+<script src="../shared/starpivot-b.js"></script>
+<style>
+.pg-fill { flex: 1; }
+.pg-offline { grid-template-columns: minmax(0, 1fr); }
+</style>
+</head>
+<body>
+<div class="sp-review"></div>
+<div class="sp-viewport"><div class="sp-stage">
+<div class="sp-app" data-crumb="页面未找到">
+  <aside class="sp-side" aria-label="主菜单" data-sp-hide="offline"></aside>
+  <div class="sp-main">
+    <header class="sp-topbar" data-sp-hide="offline"></header>
+    <main class="sp-content pg-fill">
+      <section class="sp-empty sp-empty--page pg-fill" aria-labelledby="title">
+        <span class="sp-empty__icon" aria-hidden="true"></span>
+        <div class="sp-empty__http" data-sp-hide="offline"></div>
+        <h1 class="sp-empty__title" id="title"></h1>
+        <p class="sp-empty__desc" aria-live="polite"></p>
+        <div class="sp-empty__actions" data-sp-hide="offline">
+          <a class="sp-btn sp-btn--primary" id="home" href="dashboard.html">返回数据大屏</a>
+          <button class="sp-btn" id="back">返回上一页</button>
+        </div>
+        <div class="sp-empty__actions" data-sp-show="offline" hidden>
+          <button class="sp-btn sp-btn--primary" id="retry">重新连接</button>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+</div></div>
+<script>
+const cases = {
+  e404: ['file-search', '页面未找到', '链接可能已失效，或页面已被移至其他位置。', ''],
+  e403: ['lock', '无权访问', '此页面仅平台管理员可访问，当前供应商账号没有权限。', 'sp-empty--warn'],
+  e500: ['server-crash', '服务器内部错误', '服务器暂时无法处理请求，请稍后再试。', 'sp-empty--error'],
+  offline: ['wifi-off', '网络连接已断开', '请检查网络设置，恢复连接后重试。', 'sp-empty--warn']
+};
+const app = document.querySelector('.sp-app');
+const desc = document.querySelector('.sp-empty__desc');
+const home = document.getElementById('home');
+const retry = document.getElementById('retry');
+let timer;
+document.getElementById('back').onclick = () => {
+  if (history.length > 1) history.back();
+  else home.click();
+};
+function reconnecting(active) {
+  retry.disabled = active;
+  retry.classList.toggle('is-loading', active);
+  retry.textContent = active ? '正在连接…' : '重新连接';
+}
+retry.onclick = () => {
+  reconnecting(true);
+  timer = setTimeout(() => {
+    reconnecting(false);
+    if (navigator.onLine) home.click();
+    else desc.textContent = '仍处于离线状态，请检查网络后重试。';
+  }, 900);
+};
+SP.review({
+  title: '异常页',
+  states: [
+    {id:'e404', label:'404'}, {id:'e403', label:'403'},
+    {id:'e500', label:'500'}, {id:'offline', label:'离线'}
+  ],
+  onChange({state, theme, width}) {
+    clearTimeout(timer);
+    reconnecting(false);
+    const [icon, title, hint, tone] = cases[state];
+    app.classList.toggle('pg-offline', state === 'offline');
+    app.dataset.crumb = title;
+    document.querySelector('.sp-empty').className = 'sp-empty sp-empty--page pg-fill ' + tone;
+    document.querySelector('.sp-empty__icon').innerHTML = SP.icon(icon);
+    document.querySelector('.sp-empty__http').textContent = state.slice(1);
+    document.getElementById('title').textContent = title;
+    desc.textContent = hint;
+    if (state === 'e403') SP.shell.set({role:'agent'});
+    home.href = 'dashboard.html#' + theme + '/' + (state === 'e403' ? 'vendor' : 'admin') +
+      '/default' + (width === 1440 ? '' : '/' + width);
+  }
+});
+</script>
+</body>
+</html>

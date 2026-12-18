@@ -1,0 +1,668 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>星枢 · 数据大屏设计对比（A 星图 / B 仪表台）</title>
+<style>
+/* ========== 四套设计变量：方向 × 模式 ========== */
+.app[data-dir="a"][data-mode="dark"] {
+  --bg: #0B1120; --side: #0E1528; --side-fg: #DCE3F2; --side-muted: #7C88A6; --side-active: rgba(154,216,255,.10); --side-line: #1C2540;
+  --surface: #121A2E; --surface-2: #18213A; --line: #222C47; --line-strong: #33406A;
+  --fg: #E6EBF5; --fg-2: #B9C2D8; --muted: #7F8BA8;
+  --accent: #9AD8FF; --accent-2: #8B8CF5; --accent-soft: rgba(154,216,255,.12); --on-accent: #0B1120;
+  --ok: #5ED3A6; --warn: #E8B04B; --bad: #F0787A; --track: #1E2842;
+  --m1: #9AD8FF; --m2: #8B8CF5; --m3: #5ED3C0; --m4: #C9A7F5; --m5: #6E86B8; --m6: #E6A9C6; --m7: #B7C3DA;
+}
+.app[data-dir="a"][data-mode="light"] {
+  --bg: #F3F5FA; --side: #0E1528; --side-fg: #DCE3F2; --side-muted: #7C88A6; --side-active: rgba(154,216,255,.12); --side-line: #1C2540;
+  --surface: #FFFFFF; --surface-2: #F7F9FC; --line: #E2E7F0; --line-strong: #C9D2E3;
+  --fg: #0E1424; --fg-2: #3A4560; --muted: #66718C;
+  --accent: #1B74C5; --accent-2: #5A54D6; --accent-soft: rgba(27,116,197,.08); --on-accent: #FFFFFF;
+  --ok: #13915F; --warn: #B7791F; --bad: #D2454B; --track: #E8EDF5;
+  --m1: #1B74C5; --m2: #5A54D6; --m3: #0E9C8A; --m4: #9B6BDB; --m5: #5E7598; --m6: #C2649B; --m7: #8C97AD;
+}
+.app[data-dir="b"][data-mode="dark"] {
+  --bg: #121418; --side: #171A1F; --side-fg: #E4E6EA; --side-muted: #868D9B; --side-active: #242933; --side-line: #262A32;
+  --surface: #181B21; --surface-2: #1E222A; --line: #2A2F38; --line-strong: #3A414D;
+  --fg: #E8EAEE; --fg-2: #C2C7D0; --muted: #8A91A0;
+  --accent: #7393F7; --accent-2: #4FC1B0; --accent-soft: rgba(115,147,247,.14); --on-accent: #0F1320;
+  --ok: #3DBE8B; --warn: #E0A63A; --bad: #EF6B6B; --track: #262B34;
+  --m1: #7393F7; --m2: #4FC1B0; --m3: #A88BF2; --m4: #8E99AD; --m5: #C2649B; --m6: #5FB3E6; --m7: #6C7486;
+}
+.app[data-dir="b"][data-mode="light"] {
+  --bg: #F2F3F5; --side: #FFFFFF; --side-fg: #1C2230; --side-muted: #6B7385; --side-active: #EEF1F6; --side-line: #E1E4EA;
+  --surface: #FFFFFF; --surface-2: #F7F8FA; --line: #E1E4EA; --line-strong: #C8CDD6;
+  --fg: #1C2230; --fg-2: #3B4355; --muted: #5E6678;
+  --accent: #2D5BE3; --accent-2: #0F8F80; --accent-soft: rgba(45,91,227,.08); --on-accent: #FFFFFF;
+  --ok: #138A5C; --warn: #B46F0A; --bad: #C8373D; --track: #E6E9EF;
+  --m1: #2D5BE3; --m2: #0F8F80; --m3: #7A5AF0; --m4: #7C8799; --m5: #C2649B; --m6: #2A9BD6; --m7: #A3ABB9;
+}
+.app[data-dir="a"] { --r: 16px; --r-sm: 10px; --r-xs: 8px; --num-w: 300; --gap: 16px; }
+.app[data-dir="b"] { --r: 6px; --r-sm: 4px; --r-xs: 4px; --num-w: 600; --gap: 12px; }
+
+/* ========== 评审工具条（不属于设计稿本身） ========== */
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: "HarmonyOS Sans SC", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif; background: #DDE0E6; transition: background .2s; }
+body.is-dark { background: #05070B; }
+.review { position: sticky; top: 0; z-index: 10; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 10px 16px; background: #1A1D23; color: #D7DBE2; font-size: 13px; }
+.review b { font-weight: 600; color: #fff; margin-right: 4px; }
+.review .hint { margin-left: auto; color: #8A909C; font-size: 12px; }
+.rseg { display: inline-flex; padding: 2px; border-radius: 8px; background: #0F1115; border: 1px solid #2E323A; }
+.rseg button { all: unset; cursor: pointer; padding: 5px 12px; border-radius: 6px; color: #A9AFBA; font-size: 13px; }
+.rseg button[aria-pressed="true"] { background: #2E333C; color: #fff; }
+.rseg button:focus-visible { outline: 2px solid #9AD8FF; outline-offset: 1px; }
+.viewport { overflow: hidden; }
+.stage { width: 1440px; }
+
+/* ========== 设计稿：壳层 ========== */
+.app { display: grid; grid-template-columns: 224px 1fr; min-height: 1040px; background: var(--bg); color: var(--fg);
+  font-family: "HarmonyOS Sans SC", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif; font-size: 13px; line-height: 1.5; -webkit-font-smoothing: antialiased; }
+.num { font-family: "Bahnschrift", "DIN Alternate", "Barlow", "Roboto Condensed", "HarmonyOS Sans SC", "PingFang SC", sans-serif; font-variant-numeric: tabular-nums; }
+.mono { font-family: "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace; font-size: 12px; }
+.ic { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
+
+.side { background: var(--side); color: var(--side-fg); border-right: 1px solid var(--side-line); padding: 16px 12px; display: flex; flex-direction: column; gap: 4px; }
+.brand { display: flex; align-items: center; gap: 10px; padding: 4px 8px 18px; }
+.brand-name { font-size: 16px; font-weight: 600; letter-spacing: .08em; }
+.brand-sub { font-size: 11px; color: var(--side-muted); }
+.nav-group { font-size: 12px; color: var(--side-muted); padding: 14px 10px 6px; }
+.nav-item { display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 10px; border-radius: var(--r-xs); color: var(--side-fg); opacity: .82; cursor: pointer; }
+.nav-item:hover { background: var(--side-active); opacity: 1; }
+.nav-item.is-active { background: var(--side-active); opacity: 1; font-weight: 500; }
+.app[data-dir="a"] .nav-item.is-active { box-shadow: inset 0 0 0 1px rgba(154,216,255,.18); }
+.app[data-dir="a"] .nav-item.is-active .ic { color: #9AD8FF; }
+.app[data-dir="b"] .nav-item.is-active { color: var(--accent); }
+.nav-item .count { margin-left: auto; font-size: 11px; padding: 0 6px; border-radius: 999px; background: color-mix(in srgb, var(--bad) 18%, transparent); color: var(--bad); }
+.side-foot { margin-top: auto; padding: 12px 10px 4px; font-size: 12px; color: var(--side-muted); border-top: 1px solid var(--side-line); }
+
+.main { display: flex; flex-direction: column; min-width: 0; }
+.topbar { height: 52px; display: flex; align-items: center; gap: 12px; padding: 0 28px; border-bottom: 1px solid var(--line); }
+.app[data-dir="b"] .topbar { background: var(--surface); }
+.crumb { color: var(--muted); }
+.crumb b { color: var(--fg); font-weight: 500; }
+.top-right { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+.pill { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--fg-2); font-size: 12px; white-space: nowrap; }
+.app[data-dir="b"] .pill { border-radius: var(--r-xs); }
+.dot { width: 7px; height: 7px; border-radius: 999px; background: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 20%, transparent); }
+.avatar { width: 28px; height: 28px; border-radius: 999px; display: grid; place-items: center; font-size: 12px; font-weight: 600; background: var(--accent-soft); color: var(--accent); }
+.user { display: flex; align-items: center; gap: 8px; padding-left: 8px; margin-left: 4px; border-left: 1px solid var(--line); }
+.user small { display: block; font-size: 11px; color: var(--muted); line-height: 1.2; }
+
+.content { padding: 24px 28px 40px; display: flex; flex-direction: column; gap: var(--gap); }
+.page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; padding-bottom: 4px; }
+.page-head h1 { font-size: 24px; font-weight: 600; letter-spacing: .01em; line-height: 1.25; }
+.app[data-dir="b"] .page-head h1 { font-size: 20px; }
+.page-head .sub { margin-top: 4px; color: var(--muted); }
+.head-actions { display: flex; align-items: center; gap: 8px; }
+.seg { display: inline-flex; padding: 2px; border-radius: var(--r-sm); background: var(--surface-2); border: 1px solid var(--line); }
+.seg button { all: unset; cursor: pointer; height: 28px; padding: 0 12px; display: inline-flex; align-items: center; border-radius: calc(var(--r-sm) - 2px); color: var(--muted); font-size: 12px; }
+.seg button.on { background: var(--surface); color: var(--fg); box-shadow: 0 0 0 1px var(--line-strong); font-weight: 500; }
+.app[data-dir="a"][data-mode="dark"] .seg button.on { background: var(--accent-soft); color: var(--accent); box-shadow: inset 0 0 0 1px rgba(154,216,255,.28); }
+.btn { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: var(--r-sm); border: 1px solid var(--line-strong); background: var(--surface); color: var(--fg); font-size: 12px; font-weight: 500; white-space: nowrap; }
+.btn:hover { border-color: var(--muted); }
+.btn.primary { background: var(--accent); color: var(--on-accent); border-color: transparent; }
+.btn.sm { height: 28px; padding: 0 10px; }
+.updated { font-size: 12px; color: var(--muted); }
+
+/* 封禁 / 重授权提醒条 */
+.alert { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-radius: var(--r-sm); border: 1px solid color-mix(in srgb, var(--warn) 38%, transparent); background: color-mix(in srgb, var(--warn) 9%, var(--surface)); }
+.alert .ic { color: var(--warn); width: 18px; height: 18px; }
+.alert strong { font-weight: 600; }
+.alert .txt { color: var(--fg-2); }
+.alert .acts { margin-left: auto; display: flex; gap: 8px; }
+
+/* 通用面板 */
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); }
+.panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 18px 0; }
+.app[data-dir="b"] .panel-head { padding: 10px 14px; border-bottom: 1px solid var(--line); background: var(--surface-2); border-radius: var(--r) var(--r) 0 0; }
+.panel-title { font-size: 14px; font-weight: 600; }
+.app[data-dir="b"] .panel-title { font-size: 13px; }
+.panel-meta { font-size: 12px; color: var(--muted); }
+.panel-body { padding: 14px 18px 18px; }
+.app[data-dir="b"] .panel-body { padding: 12px 14px 14px; }
+.label { font-size: 12px; color: var(--muted); }
+.status { display: inline-flex; align-items: center; gap: 5px; padding: 1px 8px 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 500; white-space: nowrap; }
+.app[data-dir="b"] .status { border-radius: 3px; }
+.status::before { content: ""; width: 5px; height: 5px; border-radius: 999px; background: currentColor; }
+.status.ok { color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); }
+.status.warn { color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, transparent); }
+.status.bad { color: var(--bad); background: color-mix(in srgb, var(--bad) 14%, transparent); }
+.bar { height: 4px; border-radius: 999px; background: var(--track); overflow: hidden; }
+.bar > i { display: block; height: 100%; border-radius: inherit; }
+.stack { display: flex; height: 8px; border-radius: 999px; overflow: hidden; background: var(--track); gap: 2px; }
+.app[data-dir="b"] .stack { border-radius: 2px; height: 10px; gap: 1px; }
+.stack > i { display: block; height: 100%; }
+.sw { display: inline-block; width: 8px; height: 8px; border-radius: 999px; flex-shrink: 0; }
+.app[data-dir="b"] .sw { border-radius: 2px; }
+
+.only-a, .only-b { display: none; }
+.app[data-dir="a"] .only-a { display: block; }
+.app[data-dir="b"] .only-b { display: block; }
+
+/* ========== A 星图：号池首屏 ========== */
+.a-hero { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 16px; }
+.a-pool { display: grid; grid-template-columns: 268px 1fr; gap: 8px; align-items: center; padding: 18px 22px 18px 14px; }
+.a-ring svg { display: block; width: 268px; height: 268px; }
+.a-groups { display: flex; flex-direction: column; gap: 14px; }
+.a-groups h3 { font-size: 14px; font-weight: 600; display: flex; justify-content: space-between; align-items: baseline; }
+.a-grow { display: grid; grid-template-columns: 10px 1fr auto; gap: 4px 10px; align-items: center; }
+.a-grow .name { font-weight: 500; }
+.a-grow .val { font-size: 13px; color: var(--fg-2); }
+.a-grow .bar { grid-column: 2 / 4; }
+.a-grow .meta { grid-column: 2 / 4; font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; }
+.a-pool-foot { display: flex; gap: 24px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); }
+.a-pool-foot b { color: var(--fg); font-weight: 500; font-size: 14px; margin-right: 2px; }
+.a-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.a-tile { padding: 16px 18px; display: flex; flex-direction: column; gap: 6px; }
+.a-tile .v { font-size: 34px; font-weight: var(--num-w); letter-spacing: -.01em; line-height: 1.1; }
+.a-tile .v small { font-size: 14px; color: var(--muted); font-weight: 400; margin-left: 4px; }
+.a-tile .s { font-size: 12px; color: var(--muted); }
+.a-tile .s b { color: var(--fg-2); font-weight: 500; }
+.a-tile .legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--muted); }
+.a-tile .legend span { display: inline-flex; align-items: center; gap: 5px; }
+.a-tile.is-accent .v { color: var(--accent); }
+
+.a-group-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.a-gcard { padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; }
+.a-gcard-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.a-gcard-head .t { font-size: 14px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+.a-gstats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.a-gstats div { display: flex; flex-direction: column; gap: 2px; }
+.a-gstats b { font-size: 18px; font-weight: var(--num-w); }
+.a-gstats .label { font-size: 11px; }
+.mrows { display: flex; flex-direction: column; gap: 6px; }
+.mrow { display: grid; grid-template-columns: 8px minmax(0, 1fr) 48px 64px; gap: 8px; align-items: center; font-size: 12px; }
+.mrow .mn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-2); }
+.mrow .pct { text-align: right; color: var(--fg); }
+.mrow .amt { text-align: right; color: var(--muted); }
+
+/* ========== B 仪表台：仪表条 + 分组表 ========== */
+.b-strip { display: grid; grid-template-columns: 1.35fr 1fr 1fr 1fr 1fr; }
+.b-cell { padding: 14px 16px 12px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.b-cell + .b-cell { border-left: 1px solid var(--line); }
+.b-cell .v { font-size: 30px; font-weight: var(--num-w); line-height: 1.15; letter-spacing: -.01em; }
+.b-cell .v small { font-size: 13px; color: var(--muted); font-weight: 500; margin-left: 3px; }
+.b-cell .s { font-size: 12px; color: var(--muted); }
+.b-cell .s b { color: var(--fg-2); font-weight: 600; }
+.b-cell svg { display: block; width: 100%; margin-top: 4px; }
+.b-cell-head { display: flex; justify-content: space-between; align-items: center; }
+.b-table { width: 100%; border-collapse: collapse; font-size: 12px; table-layout: fixed; }
+.b-table th { text-align: left; font-weight: 500; color: var(--muted); padding: 8px 12px; border-bottom: 1px solid var(--line); background: var(--surface-2); white-space: nowrap; }
+.b-table td { padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: middle; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.b-table tr:last-child td { border-bottom: 0; }
+.b-table tr:hover td { background: var(--surface-2); }
+.b-table .r { text-align: right; }
+.b-table .gname { font-weight: 600; font-size: 13px; }
+.b-load { display: flex; align-items: center; gap: 8px; }
+.b-load .bar { flex: 1; height: 6px; border-radius: 1px; }
+.b-mix { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.b-mix .lg { display: flex; gap: 10px; color: var(--muted); font-size: 11px; overflow: hidden; }
+.b-mix .lg span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+
+/* 图表区 */
+.charts { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: var(--gap); }
+.chart svg { display: block; width: 100%; height: auto; }
+.chart-legend { display: flex; gap: 14px; font-size: 12px; color: var(--muted); }
+.chart-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.chart-legend .ln { width: 12px; height: 2px; border-radius: 1px; }
+.mrank { display: flex; flex-direction: column; gap: 10px; padding-top: 4px; }
+.mrank-row { display: grid; grid-template-columns: 150px minmax(0, 1fr) 128px; gap: 10px; align-items: center; font-size: 12px; }
+.mrank-row .mn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-2); }
+.mrank-row .track { height: 14px; background: var(--track); border-radius: var(--r-xs); overflow: hidden; }
+.app[data-dir="a"] .mrank-row .track { height: 8px; border-radius: 999px; }
+.mrank-row .track i { display: block; height: 100%; border-radius: inherit; }
+.mrank-row .vals { text-align: right; color: var(--muted); }
+.mrank-row .vals b { color: var(--fg); font-weight: 500; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-chart" viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></symbol>
+  <symbol id="i-activity" viewBox="0 0 24 24"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M4 14.9A7 7 0 1 1 15.7 8h1.8a4.5 4.5 0 0 1 2.5 8.2"/><path d="M12 12v9"/><path d="m16 16-4-4-4 4"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></symbol>
+  <symbol id="i-network" viewBox="0 0 24 24"><rect x="16" y="16" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="9" y="2" width="6" height="6" rx="1"/><path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3"/><path d="M12 12V8"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 2 10 5-10 5L2 7z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/></symbol>
+  <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4"/><path d="M12 17h.01"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
+</svg>
+
+<div class="review" role="toolbar" aria-label="设计稿切换">
+  <b>星枢 · 数据大屏设计对比</b>
+  <div class="rseg" id="dirSeg">
+    <button data-dir="a" aria-pressed="true">A 星图</button>
+    <button data-dir="b" aria-pressed="false">B 仪表台</button>
+  </div>
+  <div class="rseg" id="modeSeg">
+    <button data-mode="dark" aria-pressed="true">深色</button>
+    <button data-mode="light" aria-pressed="false">浅色</button>
+  </div>
+  <span class="hint">快捷键：1 / 2 切换方向，D 切换深浅。数据为示例，口径与现有接口一致。</span>
+</div>
+
+<div class="viewport" id="viewport">
+<div class="stage" id="stage">
+<div class="app" id="app" data-dir="a" data-mode="dark">
+
+  <!-- 侧边栏：按任务分组 -->
+  <aside class="side">
+    <div class="brand">
+      <svg width="30" height="30" viewBox="0 0 64 64" aria-hidden="true">
+        <rect width="64" height="64" rx="16" fill="#0F172A"/>
+        <ellipse cx="32" cy="32" rx="22" ry="10" transform="rotate(-28 32 32)" fill="none" stroke="#9AD8FF" stroke-width="2.75"/>
+        <ellipse cx="32" cy="32" rx="22" ry="10" transform="rotate(32 32 32)" fill="none" stroke="#8B8CF5" stroke-opacity=".7" stroke-width="2" stroke-dasharray="4 4"/>
+        <circle cx="32" cy="32" r="7.5" fill="#9AD8FF"/><circle cx="32" cy="32" r="3" fill="#0F172A"/>
+        <circle cx="49" cy="22" r="3" fill="#9AD8FF"/><circle cx="15" cy="42" r="2.5" fill="#8B8CF5"/>
+      </svg>
+      <div><div class="brand-name">星枢</div><div class="brand-sub">号池运营台</div></div>
+    </div>
+    <div class="nav-group">监控</div>
+    <div class="nav-item is-active"><svg class="ic"><use href="#i-chart"/></svg>数据大屏</div>
+    <div class="nav-item"><svg class="ic"><use href="#i-activity"/></svg>供给用量</div>
+    <div class="nav-group">运营</div>
+    <div class="nav-item"><svg class="ic"><use href="#i-upload"/></svg>交付</div>
+    <div class="nav-item"><svg class="ic"><use href="#i-users"/></svg>账号池<span class="count num">11</span></div>
+    <div class="nav-item"><svg class="ic"><use href="#i-globe"/></svg>代理管理</div>
+    <div class="nav-group">管理</div>
+    <div class="nav-item"><svg class="ic"><use href="#i-network"/></svg>下级供应商</div>
+    <div class="nav-item"><svg class="ic"><use href="#i-layers"/></svg>Supply Hub</div>
+    <div class="nav-group">帮助</div>
+    <div class="nav-item"><svg class="ic"><use href="#i-help"/></svg>常见问题</div>
+    <div class="side-foot">sub-club 上游 · Antigravity</div>
+  </aside>
+
+  <div class="main">
+    <!-- 顶栏：连接状态合并为一个胶囊 -->
+    <div class="topbar">
+      <span class="crumb">监控 / <b>数据大屏</b></span>
+      <div class="top-right">
+        <span class="pill"><span class="dot"></span>连接正常<span style="color:var(--muted)" class="num">2/2</span><svg class="ic" style="width:12px;height:12px;opacity:.6"><use href="#i-down"/></svg></span>
+        <span class="pill"><svg class="ic" style="width:13px;height:13px"><use href="#i-clock"/></svg>自动刷新 30 分钟<span class="num" style="color:var(--muted)">28:14</span></span>
+        <div class="user"><span class="avatar">马</span><div>majianwei<small>管理员</small></div></div>
+      </div>
+    </div>
+
+    <div class="content">
+      <!-- 页头：唯一的时间窗 -->
+      <div class="page-head">
+        <div>
+          <h1>数据大屏</h1>
+          <p class="sub">Antigravity 已授权分组的实时负载、吞吐与消耗，管理员全局视角</p>
+        </div>
+        <div class="head-actions">
+          <span class="updated num">16:42 更新</span>
+          <div class="seg" role="group" aria-label="时间窗">
+            <button>近 1 小时</button><button>近 6 小时</button><button class="on">今日</button><button>昨日</button><button>近 7 天</button><button>近 30 天</button>
+          </div>
+          <button class="btn"><svg class="ic" style="width:14px;height:14px"><use href="#i-refresh"/></svg>刷新</button>
+        </div>
+      </div>
+
+      <!-- 异常账号提醒 -->
+      <div class="alert" role="status">
+        <svg class="ic"><use href="#i-alert"/></svg>
+        <div><strong>11 个账号需要处理</strong><span class="txt">：7 个已封禁，4 个需重新授权。封禁账号归档后不再占用号池容量。</span></div>
+        <div class="acts"><button class="btn sm">查看封禁账号</button><button class="btn sm">去重新授权</button></div>
+      </div>
+
+      <!-- ============ A 星图：号池首屏 ============ -->
+      <div class="only-a">
+        <div class="a-hero">
+          <div class="panel">
+            <div class="a-pool">
+              <div class="a-ring" id="aRing"></div>
+              <div class="a-groups">
+                <h3>号池负载<span class="panel-meta">在途并发 / 容量</span></h3>
+                <div id="aGroupLoad" style="display:flex;flex-direction:column;gap:14px"></div>
+                <div class="a-pool-foot">
+                  <span>每号 <b class="num" id="aPerRpm"></b>RPM</span>
+                  <span>每号 <b class="num" id="aPerTpm"></b>TPM</span>
+                  <span>冷却中 <b class="num" id="aCooling"></b>个</span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="a-tiles">
+            <div class="panel a-tile">
+              <span class="label">可调度账号</span>
+              <div class="v num" id="aReady"></div>
+              <div class="stack" id="aAccStack" style="margin-top:6px"></div>
+              <div class="legend" id="aAccLegend"></div>
+            </div>
+            <div class="panel a-tile is-accent">
+              <span class="label">实时吞吐</span>
+              <div class="v num" id="aRpm"></div>
+              <span class="s" id="aTpm"></span>
+              <svg id="aSparkRpm" viewBox="0 0 200 30" preserveAspectRatio="none" style="height:34px;width:100%;margin-top:auto" aria-hidden="true"></svg>
+            </div>
+            <div class="panel a-tile">
+              <span class="label">今日请求</span>
+              <div class="v num" id="aReq"></div>
+              <span class="s" id="aSucc"></span>
+            </div>
+            <div class="panel a-tile">
+              <span class="label">今日消耗</span>
+              <div class="v num" id="aAmt"></div>
+              <span class="s" id="aAmtSub"></span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ============ B 仪表台：仪表条 ============ -->
+      <div class="only-b">
+        <div class="panel b-strip">
+          <div class="b-cell">
+            <div class="b-cell-head"><span class="label">在途并发 / 容量</span><span id="bLoadPill"></span></div>
+            <div class="v num" id="bConc"></div>
+            <svg id="bGauge" viewBox="0 0 300 40" aria-label="并发刻度尺"></svg>
+          </div>
+          <div class="b-cell">
+            <span class="label">实时吞吐</span>
+            <div class="v num" id="bRpm"></div>
+            <span class="s" id="bTpm"></span>
+            <svg id="bSparkRpm" viewBox="0 0 200 30" preserveAspectRatio="none" style="height:30px" aria-hidden="true"></svg>
+          </div>
+          <div class="b-cell">
+            <span class="label">今日请求</span>
+            <div class="v num" id="bReq"></div>
+            <span class="s" id="bSucc"></span>
+            <svg id="bSparkReq" viewBox="0 0 200 30" preserveAspectRatio="none" style="height:30px" aria-hidden="true"></svg>
+          </div>
+          <div class="b-cell">
+            <span class="label">今日消耗</span>
+            <div class="v num" id="bAmt"></div>
+            <span class="s" id="bAmtSub"></span>
+            <svg id="bSparkAmt" viewBox="0 0 200 30" preserveAspectRatio="none" style="height:30px" aria-hidden="true"></svg>
+          </div>
+          <div class="b-cell">
+            <span class="label">可调度账号</span>
+            <div class="v num" id="bReady"></div>
+            <div class="stack" id="bAccStack" style="margin-top:8px"></div>
+            <span class="s" id="bAccLegend" style="margin-top:4px"></span>
+          </div>
+        </div>
+      </div>
+
+      <!-- ============ 授权分组 ============ -->
+      <div class="only-a">
+        <div style="display:flex;align-items:baseline;justify-content:space-between;margin:8px 0 12px">
+          <span class="panel-title" style="font-size:15px">授权分组</span>
+          <span class="panel-meta">3 个分组，按今日消耗排序</span>
+        </div>
+        <div class="a-group-grid" id="aGroupGrid"></div>
+      </div>
+      <div class="only-b">
+        <div class="panel">
+          <div class="panel-head"><span class="panel-title">授权分组</span><span class="panel-meta">3 个分组，按今日消耗排序</span></div>
+          <table class="b-table" id="bGroupTable"></table>
+        </div>
+      </div>
+
+      <!-- ============ 趋势与模型 ============ -->
+      <div class="charts">
+        <div class="panel chart">
+          <div class="panel-head">
+            <span class="panel-title">请求与失败趋势</span>
+            <div class="chart-legend">
+              <span><i class="sw" style="background:var(--accent)"></i>请求数</span>
+              <span><i class="ln" style="background:var(--bad)"></i>失败数</span>
+              <span class="panel-meta">今日，按小时，北京时间</span>
+            </div>
+          </div>
+          <div class="panel-body"><svg id="trend" viewBox="0 0 640 250" role="img" aria-label="今日每小时请求数与失败数"></svg></div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><span class="panel-title">模型请求排行</span><span class="panel-meta">今日，按请求数</span></div>
+          <div class="panel-body"><div class="mrank" id="mrank"></div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+</div>
+</div>
+
+<script>
+const DATA = {
+  summary: { amount: 1842.37, lifetime: 48906.12, tokens: 1.62e9, rpm: 1284, tpm: 2.31e6, inFlight: 412, cap: 600,
+    total: 352, ready: 318, cooling: 21, abnormal: 6, banned: 7, cacheHit: 63.4 },
+  models: [
+    { name: 'gemini-3-pro-preview', req: 186240, amt: 611.40 },
+    { name: 'claude-sonnet-4-5', req: 171520, amt: 702.85 },
+    { name: 'gemini-2.5-flash', req: 158930, amt: 96.30 },
+    { name: 'gemini-2.5-pro', req: 79410, amt: 172.60 },
+    { name: 'claude-opus-4-1', req: 56880, amt: 228.90 },
+    { name: 'gemini-3-flash', req: 33150, amt: 18.62 },
+    { name: 'claude-haiku-4-5', req: 22200, amt: 11.70 },
+  ],
+  groups: [
+    { name: 'AG-Ultra 主池', rpm: 612.4, ready: 142, cooling: 8, inFlight: 228, cap: 300, amt: 1036.80, req: 352180,
+      mix: [['claude-sonnet-4-5', 41.2, 427.16], ['gemini-3-pro-preview', 27.5, 285.12], ['claude-opus-4-1', 16.8, 174.18], ['gemini-2.5-flash', 9.1, 94.35], ['gemini-2.5-pro', 5.4, 55.99]] },
+    { name: 'AG-Pro 标准池', rpm: 498.1, ready: 131, cooling: 9, inFlight: 152, cap: 220, amt: 642.15, req: 268410,
+      mix: [['gemini-3-pro-preview', 38.6, 247.87], ['gemini-2.5-flash', 24.9, 159.90], ['claude-sonnet-4-5', 22.3, 143.20], ['gemini-2.5-pro', 14.2, 91.18]] },
+    { name: 'AG-Free 备用池', rpm: 173.5, ready: 45, cooling: 4, inFlight: 32, cap: 80, amt: 163.42, req: 87740,
+      mix: [['gemini-2.5-flash', 58.1, 94.95], ['gemini-2.5-pro', 26.7, 43.63], ['gemini-3-pro-preview', 15.2, 24.84]] },
+  ],
+  hourly: [29600, 23600, 18800, 16400, 15200, 17200, 24400, 34800, 44800, 53200, 59600, 63200, 58400, 61600, 65200, 68400, 53930],
+  failRate: [1.1, 1.0, 0.9, 0.9, 1.0, 1.2, 1.3, 1.2, 1.4, 1.6, 3.4, 1.8, 1.3, 1.2, 1.1, 1.3, 1.2],
+};
+const NOW_HOUR = 16;
+
+const $ = (id) => document.getElementById(id);
+const app = $('app');
+const css = (name) => getComputedStyle(app).getPropertyValue(name).trim();
+const fmtInt = (n) => Math.round(n).toLocaleString('en-US');
+const fmtUsd = (n) => '$' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const compact = (n, d = 1) => n >= 1e9 ? (n / 1e9).toFixed(2) + 'B' : n >= 1e6 ? (n / 1e6).toFixed(d) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'K' : String(Math.round(n));
+const pct = (a, b) => (b > 0 ? Math.round((a / b) * 100) : 0);
+const loadCls = (p) => (p >= 90 ? 'bad' : p >= 70 ? 'warn' : 'ok');
+const modelColor = (name) => `var(--m${Math.max(0, DATA.models.findIndex((m) => m.name === name)) + 1})`;
+const groupColor = (i) => ['var(--accent)', 'var(--accent-2)', 'var(--m3)'][i];
+
+const failed = DATA.hourly.map((v, i) => Math.round((v * DATA.failRate[i]) / 100));
+const totalReq = DATA.hourly.reduce((a, b) => a + b, 0);
+const totalFail = failed.reduce((a, b) => a + b, 0);
+const successRate = ((1 - totalFail / totalReq) * 100).toFixed(2);
+const S = DATA.summary;
+const loadPct = pct(S.inFlight, S.cap);
+
+function accStack(el, legendEl, compactLegend) {
+  const parts = [['可调度', S.ready, 'var(--ok)'], ['冷却中', S.cooling, 'var(--accent)'], ['暂停/异常', S.abnormal, 'var(--warn)'], ['已封禁', S.banned, 'var(--bad)']];
+  el.innerHTML = parts.map(([, v, c]) => `<i style="width:${(v / S.total) * 100}%;background:${c}"></i>`).join('');
+  legendEl.innerHTML = compactLegend
+    ? `冷却 <b class="num">${S.cooling}</b>　异常 <b class="num">${S.abnormal}</b>　封禁 <b class="num" style="color:var(--bad)">${S.banned}</b>`
+    : parts.slice(1).map(([l, v, c]) => `<span><i class="sw" style="background:${c}"></i>${l} <span class="num">${v}</span></span>`).join('');
+}
+
+/* ---------- A 星图 ---------- */
+function renderA() {
+  const cx = 134, cy = 134, r = 92, sw = 16, C = 2 * Math.PI * r, gap = 4;
+  let ticks = '';
+  for (let i = 0; i < 60; i++) {
+    const a = (i / 60) * 2 * Math.PI - Math.PI / 2, long = i % 6 === 0;
+    const r1 = 110, r2 = long ? 118 : 114;
+    ticks += `<line x1="${cx + r1 * Math.cos(a)}" y1="${cy + r1 * Math.sin(a)}" x2="${cx + r2 * Math.cos(a)}" y2="${cy + r2 * Math.sin(a)}" stroke="${css('--line-strong')}" stroke-width="${long ? 1.4 : 1}"/>`;
+  }
+  let offset = 0, segs = '', nodes = '';
+  DATA.groups.forEach((g, i) => {
+    const len = (g.inFlight / S.cap) * C;
+    segs += `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${groupColor(i)}" stroke-width="${sw}" stroke-dasharray="${Math.max(0, len - gap)} ${C}" stroke-dashoffset="${-offset}" transform="rotate(-90 ${cx} ${cy})"/>`;
+    const endA = ((offset + len - gap / 2) / C) * 2 * Math.PI - Math.PI / 2;
+    nodes += `<circle cx="${cx + 126 * Math.cos(endA)}" cy="${cy + 126 * Math.sin(endA)}" r="3.5" fill="${groupColor(i)}"/>`;
+    offset += len;
+  });
+  $('aRing').innerHTML = `<svg viewBox="0 0 268 268" role="img" aria-label="号池在途并发 ${S.inFlight} / ${S.cap}">
+    <circle cx="${cx}" cy="${cy}" r="126" fill="none" stroke="${css('--line')}" stroke-dasharray="2 5"/>
+    ${ticks}
+    <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${css('--track')}" stroke-width="${sw}"/>
+    ${segs}${nodes}
+    <text x="${cx}" y="${cy - 4}" text-anchor="middle" class="num" font-size="46" font-weight="300" fill="${css('--fg')}">${S.inFlight}</text>
+    <text x="${cx}" y="${cy + 20}" text-anchor="middle" font-size="12" fill="${css('--muted')}">/ ${S.cap} 在途并发</text>
+    <text x="${cx}" y="${cy + 42}" text-anchor="middle" class="num" font-size="13" font-weight="600" fill="${css('--' + loadCls(loadPct))}">负载 ${loadPct}%</text>
+  </svg>`;
+  $('aGroupLoad').innerHTML = DATA.groups.map((g, i) => {
+    const p = pct(g.inFlight, g.cap);
+    return `<div class="a-grow">
+      <i class="sw" style="background:${groupColor(i)}"></i><span class="name">${g.name}</span>
+      <span class="val num">${g.inFlight}<span style="color:var(--muted)"> / ${g.cap}</span></span>
+      <div class="bar"><i style="width:${p}%;background:${groupColor(i)}"></i></div>
+      <div class="meta"><span>在线 <span class="num">${g.ready}</span>，冷却 <span class="num">${g.cooling}</span></span><span class="status ${loadCls(p)} num">${p}%</span></div>
+    </div>`;
+  }).join('');
+  $('aPerRpm').textContent = (S.rpm / S.ready).toFixed(1);
+  $('aPerTpm').textContent = compact(S.tpm / S.ready);
+  $('aCooling').textContent = S.cooling;
+  $('aReady').innerHTML = `${S.ready}<small>/ ${S.total}</small>`;
+  accStack($('aAccStack'), $('aAccLegend'), false);
+  $('aRpm').innerHTML = `${fmtInt(S.rpm)}<small>RPM</small>`;
+  $('aTpm').innerHTML = `<b class="num">${compact(S.tpm)}</b> TPM，近 17 小时走势`;
+  spark($('aSparkRpm'), DATA.hourly.map((v, i) => (i === NOW_HOUR ? v / 42 : v / 60)), css('--accent'), true);
+  $('aReq').textContent = fmtInt(totalReq);
+  $('aSucc').innerHTML = `成功率 <b class="num">${successRate}%</b>，失败 <b class="num">${fmtInt(totalFail)}</b>`;
+  $('aAmt').textContent = fmtUsd(S.amount);
+  $('aAmtSub').innerHTML = `<b class="num">${compact(S.tokens)}</b> tok，累计 <b class="num">${fmtUsd(S.lifetime)}</b>`;
+
+  $('aGroupGrid').innerHTML = DATA.groups.map((g, i) => {
+    const p = pct(g.inFlight, g.cap);
+    return `<div class="panel a-gcard">
+      <div class="a-gcard-head"><span class="t"><i class="sw" style="background:${groupColor(i)}"></i>${g.name}</span><span class="status ${loadCls(p)} num">负载 ${p}%</span></div>
+      <div class="a-gstats">
+        <div><span class="label">RPM</span><b class="num">${g.rpm.toFixed(1)}</b></div>
+        <div><span class="label">在线 / 冷却</span><b class="num">${g.ready}<span style="color:var(--muted);font-size:13px"> / ${g.cooling}</span></b></div>
+        <div><span class="label">今日消耗</span><b class="num">${fmtUsd(g.amt)}</b></div>
+      </div>
+      <div class="stack">${g.mix.map(([m, p]) => `<i style="width:${p}%;background:${modelColor(m)}" title="${m} ${p}%"></i>`).join('')}</div>
+      <div class="mrows">${g.mix.slice(0, 4).map(([m, p, a]) => `<div class="mrow"><i class="sw" style="background:${modelColor(m)}"></i><span class="mn mono">${m}</span><span class="pct num">${p.toFixed(1)}%</span><span class="amt num">${fmtUsd(a)}</span></div>`).join('')}
+      ${g.mix.length > 4 ? `<span class="label" style="padding-left:16px">另有 ${g.mix.length - 4} 个模型</span>` : ''}</div>
+    </div>`;
+  }).join('');
+}
+
+/* ---------- B 仪表台 ---------- */
+function spark(el, values, color, fill) {
+  const w = 200, h = 30, max = Math.max(...values), n = values.length;
+  const pts = values.map((v, i) => [(i / (24 - 1)) * w, h - 3 - (v / max) * (h - 6)]);
+  const line = pts.map((p) => p.map((x) => x.toFixed(1)).join(',')).join(' ');
+  const area = `0,${h} ${line} ${pts[n - 1][0].toFixed(1)},${h}`;
+  el.innerHTML = `${fill ? `<polygon points="${area}" fill="${color}" fill-opacity=".12"/>` : ''}<polyline points="${line}" fill="none" stroke="${color}" stroke-width="1.6" vector-effect="non-scaling-stroke"/>
+    <line x1="${pts[n - 1][0]}" y1="0" x2="${pts[n - 1][0]}" y2="${h}" stroke="${css('--line-strong')}" stroke-dasharray="2 2" vector-effect="non-scaling-stroke"/>`;
+}
+function renderB() {
+  $('bConc').innerHTML = `${S.inFlight}<small>/ ${S.cap}</small>`;
+  $('bLoadPill').innerHTML = `<span class="status ${loadCls(loadPct)} num">负载 ${loadPct}%</span>`;
+  let g = '';
+  const W = 300, x0 = 4, x1 = 296, scale = (v) => x0 + (v / S.cap) * (x1 - x0);
+  g += `<rect x="${x0}" y="6" width="${x1 - x0}" height="8" fill="${css('--track')}" rx="1"/>`;
+  let acc = 0;
+  DATA.groups.forEach((gr, i) => { g += `<rect x="${scale(acc)}" y="6" width="${scale(gr.inFlight) - x0 - 1}" height="8" fill="${groupColor(i)}"/>`; acc += gr.inFlight; });
+  for (let v = 0; v <= S.cap; v += 50) {
+    const x = scale(v), major = v % 100 === 0;
+    g += `<line x1="${x}" y1="17" x2="${x}" y2="${major ? 23 : 20}" stroke="${css('--muted')}" stroke-width="1"/>`;
+    if (major) g += `<text x="${x}" y="37" font-size="11" text-anchor="${v === 0 ? 'start' : v === S.cap ? 'end' : 'middle'}" fill="${css('--muted')}" class="num">${v}</text>`;
+  }
+  const warnX = scale(S.cap * 0.9);
+  g += `<line x1="${warnX}" y1="2" x2="${warnX}" y2="16" stroke="${css('--bad')}" stroke-width="1.5"/>`;
+  $('bGauge').innerHTML = g;
+
+  $('bRpm').innerHTML = `${fmtInt(S.rpm)}<small>RPM</small>`;
+  $('bTpm').innerHTML = `<b class="num">${compact(S.tpm)}</b> TPM，每号 <b class="num">${(S.rpm / S.ready).toFixed(1)}</b> RPM`;
+  const perMin = DATA.hourly.map((v, i) => (i === NOW_HOUR ? v / 42 : v / 60));
+  spark($('bSparkRpm'), perMin, css('--accent'), true);
+  $('bReq').textContent = fmtInt(totalReq);
+  $('bSucc').innerHTML = `成功率 <b class="num">${successRate}%</b>`;
+  let cum = 0; spark($('bSparkReq'), DATA.hourly.map((v) => (cum += v)), css('--accent'), false);
+  $('bAmt').textContent = fmtUsd(S.amount);
+  $('bAmtSub').innerHTML = `累计 <b class="num">${fmtUsd(S.lifetime)}</b>`;
+  let cumA = 0; spark($('bSparkAmt'), DATA.hourly.map((v) => (cumA += v * (S.amount / totalReq))), css('--accent-2'), true);
+  $('bReady').innerHTML = `${S.ready}<small>/ ${S.total}</small>`;
+  accStack($('bAccStack'), $('bAccLegend'), true);
+
+  $('bGroupTable').innerHTML = `<colgroup><col style="width:140px"><col style="width:84px"><col style="width:196px"><col style="width:64px"><col style="width:72px"><col style="width:86px"><col style="width:100px"><col></colgroup><thead><tr><th>分组</th><th>在线 / 冷却</th><th>在途 / 容量</th><th class="r">RPM</th><th class="r">每号 RPM</th><th class="r">今日请求</th><th class="r">今日消耗</th><th>模型分布（按消耗）</th></tr></thead><tbody>` +
+    DATA.groups.map((gr, i) => {
+      const p = pct(gr.inFlight, gr.cap);
+      return `<tr>
+        <td><span style="display:inline-flex;align-items:center;gap:8px"><i class="sw" style="background:${groupColor(i)}"></i><span class="gname">${gr.name}</span></span></td>
+        <td class="num">${gr.ready} <span style="color:var(--muted)">/ ${gr.cooling}</span></td>
+        <td><div class="b-load"><span class="num" style="min-width:64px">${gr.inFlight} <span style="color:var(--muted)">/ ${gr.cap}</span></span><div class="bar"><i style="width:${p}%;background:var(--${loadCls(p)})"></i></div><span class="num status ${loadCls(p)}">${p}%</span></div></td>
+        <td class="r num" style="font-weight:600">${gr.rpm.toFixed(1)}</td>
+        <td class="r num">${(gr.rpm / gr.ready).toFixed(1)}</td>
+        <td class="r num">${fmtInt(gr.req)}</td>
+        <td class="r num" style="font-weight:600">${fmtUsd(gr.amt)}</td>
+        <td><div class="b-mix"><div class="stack">${gr.mix.map(([m, q]) => `<i style="width:${q}%;background:${modelColor(m)}" title="${m} ${q}%"></i>`).join('')}</div>
+          <div class="lg">${gr.mix.slice(0, 2).map(([m, q]) => `<span><i class="sw" style="background:${modelColor(m)}"></i><span class="mono" style="font-size:11px">${m}</span> <span class="num">${q.toFixed(0)}%</span></span>`).join('')}</div></div></td>
+      </tr>`;
+    }).join('') + '</tbody>';
+}
+
+/* ---------- 共用：趋势图与模型排行 ---------- */
+function renderTrend() {
+  const W = 640, H = 250, L = 44, R = 36, T = 12, B = 28, iw = W - L - R, ih = H - T - B;
+  const isA = app.dataset.dir === 'a';
+  const maxReq = 80000, maxFail = 2400, slot = iw / 24, bw = isA ? slot * 0.46 : slot * 0.62;
+  const y = (v) => T + ih - (v / maxReq) * ih, yf = (v) => T + ih - (v / maxFail) * ih;
+  const muted = css('--muted'), line = css('--line'), accent = css('--accent'), bad = css('--bad');
+  let s = '';
+  for (let v = 0; v <= maxReq; v += 20000) {
+    s += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="${line}" ${v ? 'stroke-dasharray="3 4"' : ''}/>`;
+    s += `<text x="${L - 8}" y="${y(v) + 4}" text-anchor="end" font-size="10" fill="${muted}" class="num">${v ? v / 1000 + 'K' : 0}</text>`;
+  }
+  for (let v = 0; v <= maxFail; v += 600) s += `<text x="${W - R + 8}" y="${yf(v) + 4}" font-size="10" fill="${muted}" class="num">${v}</text>`;
+  for (let i = 0; i < 24; i++) {
+    const cx = L + slot * i + slot / 2;
+    if (i <= NOW_HOUR) {
+      const v = DATA.hourly[i], rx = isA ? bw / 2 : 1;
+      s += `<rect x="${cx - bw / 2}" y="${y(v)}" width="${bw}" height="${T + ih - y(v)}" rx="${Math.min(rx, 3)}" fill="${accent}" fill-opacity="${i === NOW_HOUR ? 0.45 : isA ? 0.85 : 1}"/>`;
+    } else {
+      s += `<rect x="${cx - bw / 2}" y="${T + ih - 2}" width="${bw}" height="2" fill="${line}"/>`;
+    }
+    if (i % 3 === 0) s += `<text x="${cx}" y="${H - 8}" text-anchor="middle" font-size="10" fill="${muted}" class="num">${String(i).padStart(2, '0')}:00</text>`;
+  }
+  const pts = failed.map((v, i) => `${L + slot * i + slot / 2},${yf(v)}`).join(' ');
+  s += `<polyline points="${pts}" fill="none" stroke="${bad}" stroke-width="1.75" stroke-linejoin="round"/>`;
+  failed.forEach((v, i) => { if (i === 10) s += `<circle cx="${L + slot * i + slot / 2}" cy="${yf(v)}" r="3.5" fill="${bad}"/><text x="${L + slot * i + slot / 2}" y="${yf(v) - 9}" text-anchor="middle" font-size="10" fill="${bad}" class="num">${fmtInt(v)} 失败</text>`; });
+  const nx = L + slot * NOW_HOUR + slot / 2 + slot * 0.35;
+  s += `<line x1="${nx}" x2="${nx}" y1="${T}" y2="${T + ih}" stroke="${muted}" stroke-dasharray="2 3"/><text x="${nx + 4}" y="${T + 10}" font-size="10" fill="${muted}" class="num">16:42</text>`;
+  $('trend').innerHTML = s;
+}
+function renderRank() {
+  const max = DATA.models[0].req;
+  $('mrank').innerHTML = DATA.models.map((m) => `<div class="mrank-row"><span class="mn mono">${m.name}</span><div class="track"><i style="width:${(m.req / max) * 100}%;background:${modelColor(m.name)}"></i></div><span class="vals"><b class="num">${fmtInt(m.req)}</b> <span class="num">${fmtUsd(m.amt)}</span></span></div>`).join('');
+}
+
+function render() {
+  if (app.dataset.dir === 'a') renderA(); else renderB();
+  renderTrend(); renderRank();
+}
+
+/* ---------- 评审工具条 ---------- */
+function setState(dir, mode) {
+  app.dataset.dir = dir; app.dataset.mode = mode;
+  document.body.classList.toggle('is-dark', mode === 'dark');
+  document.querySelectorAll('#dirSeg button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.dir === dir)));
+  document.querySelectorAll('#modeSeg button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === mode)));
+  history.replaceState(null, '', `#${dir}-${mode}`);
+  render(); fit();
+}
+document.querySelectorAll('#dirSeg button').forEach((b) => b.addEventListener('click', () => setState(b.dataset.dir, app.dataset.mode)));
+document.querySelectorAll('#modeSeg button').forEach((b) => b.addEventListener('click', () => setState(app.dataset.dir, b.dataset.mode)));
+document.addEventListener('keydown', (e) => {
+  if (e.key === '1') setState('a', app.dataset.mode);
+  if (e.key === '2') setState('b', app.dataset.mode);
+  if (e.key.toLowerCase() === 'd') setState(app.dataset.dir, app.dataset.mode === 'dark' ? 'light' : 'dark');
+});
+function fit() {
+  const scale = Math.min(1, document.documentElement.clientWidth / 1440);
+  $('stage').style.zoom = scale;
+}
+window.addEventListener('resize', fit);
+const m = (location.hash || '').match(/^#([ab])-(dark|light)$/);
+setState(m ? m[1] : (document.documentElement.dataset.dir || 'a'), m ? m[2] : (document.documentElement.dataset.mode || 'dark'));
+</script>
+</body>
+</html>

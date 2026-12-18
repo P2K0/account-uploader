@@ -1,0 +1,530 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>星枢 · 账号供应 · Nevermore</title>
+<link rel="stylesheet" href="../shared/starpivot-b.css" />
+<script src="../shared/starpivot-b.js"></script>
+<style>
+.pg-grid { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.12fr); gap:12px }
+.pg-grid > *, .pg-copy { min-width:0 }
+.pg-config { display:grid; grid-template-columns:1fr 1fr 128px; gap:14px; max-width:960px }
+.pg-batch { max-width:1520px }
+.pg-batch .sp-paste__input { min-height:130px; height:140px; flex:1 }
+.pg-batch .sp-parse__body { max-height:191px }
+.pg-batch .sp-steps { max-width:420px; flex:1 }
+.pg-progress { max-width:224px; margin-left:auto }
+.pg-progress .num { min-width:58px; text-align:right }
+.pg-login { display:grid; grid-template-columns:412px minmax(0,1fr); gap:12px; max-width:1300px }
+.pg-flow { padding:22px 20px }
+.pg-flow .sp-steps { margin-bottom:22px }
+.pg-flow .sp-step { gap:6px }
+.pg-flow .sp-step::after { margin-inline:4px 10px }
+.pg-flow .sp-step__title { font-size:12px }
+.pg-form { max-width:960px }
+.pg-group { display:grid; grid-template-columns:104px minmax(0,1fr); padding:16px 0; align-items:start }
+.pg-group + .pg-group { border-top:1px solid var(--sp-line) }
+.pg-group .sp-section-title { margin:0; font-size:13px }
+.pg-rows .sp-results { flex:none }
+.pg-rows .sp-table td,.pg-rows .sp-table th { padding-inline:8px }
+.pg-rows .sp-results__list { max-height:none; overflow:visible }
+.pg-rows thead th { position:sticky; top:-16px; z-index:1 }
+.pg-sub { color:var(--sp-muted); font-size:12px }
+.pg-limit { max-width:1040px }
+
+</style>
+</head>
+<body>
+<div class="sp-review"></div>
+<div class="sp-viewport">
+<div class="sp-stage">
+<div class="sp-app" data-nav="supplyhub-nevermore">
+  <aside class="sp-side" aria-label="主菜单"></aside>
+  <div class="sp-main">
+    <header class="sp-topbar"></header>
+    <main class="sp-content">
+      <div class="sp-page-head">
+        <div class="sp-page-head__main">
+          <div class="sp-row"><h1 class="sp-page-title">账号供应</h1><span class="sp-tag sp-tag--outline">Nevermore</span></div>
+          <p class="sp-page-desc">查看供应容量和账号收益，管理导入任务与交付单。</p>
+        </div>
+        <div class="sp-page-head__actions" id="health"></div>
+      </div>
+      <div class="sp-alert sp-alert--bad" id="offline" hidden>
+        <svg class="sp-ic"><use href="#i-cloud-off"/></svg>
+        <div class="sp-alert__body"><strong>Supply Hub 未连接</strong>　当前显示上次更新的数据，重连后可恢复操作。</div>
+        <div class="sp-alert__actions"><button class="sp-btn sp-btn--sm" id="reconnect"><svg class="sp-ic"><use href="#i-refresh-cw"/></svg>重连</button></div>
+      </div>
+      <div class="sp-panel"><div class="sp-tabs sp-tabs--panel" role="tablist" id="tabs" aria-label="账号供应"></div></div>
+      <section class="sp-stack-v" id="overview"></section>
+      <section class="sp-stack-v" id="batch" hidden></section>
+      <section class="sp-stack-v" id="login" hidden></section>
+      <section class="sp-stack-v" id="rt" hidden></section>
+      <section class="sp-stack-v" id="manual" hidden></section>
+    </main>
+  </div>
+  <div class="sp-overlay sp-overlay--drawer" id="drawer" hidden></div>
+  <div class="sp-overlay" id="confirm" hidden></div>
+</div>
+</div>
+</div>
+<script>
+'use strict';
+
+const $ = s => document.querySelector(s);
+const icon = SP.icon;
+const esc = s => String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pad = n => String(n).padStart(3,'0');
+const email = n => `ag-pro-${pad(n)}@example.com`;
+const tag = (label,color) => `<span class="sp-tag sp-tag--${color}">${label}</span>`;
+const labels = ['执行中','等待中','成功','失败','已完成','已停止'];
+const colors = ['accent','neutral','ok','bad','ok','neutral'];
+const statusTag = s => tag(labels[s],colors[s]);
+const cell = (v,cls='mono') => `<span class="sp-cell-trunc ${cls}" title="${esc(v)}">${esc(v)}</span>`;
+const head = (title,extra='') => `<div class="sp-panel__head"><h2 class="sp-panel__title">${title}</h2>${extra}</div>`;
+const field = (name,control,cls='') => `<div class="sp-field ${cls}"><span class="sp-field__label">${name}</span>${control}</div>`;
+const input = (id,label,placeholder='',value='',type='text') => `<input id="${id}" class="sp-input" aria-label="${label}" autocomplete="off" spellcheck="false" type="${type}" placeholder="${placeholder}" value="${value}">`;
+const secret = (id,name,hint='',value='') => field(name,`<div class="sp-secret">${input(id,name,hint,value,'password')}<button class="sp-icon-btn" data-eye="${id}" aria-label="显示${name}">${icon('eye')}</button></div>`);
+const notify = msg => SP.toast('success',msg);
+const warn = msg => SP.toast('warn',msg);
+let offline,loading,scenario;
+const write = () => offline ? 'disabled title="请先重连 Supply Hub"' : '';
+function select(id,items,prefix='',selected=0,up=false){
+  return `<div class="sp-dropdown ${prefix||up?'':'sp-dropdown--block'}" id="${id}" data-sp-select>
+    <button class="sp-select ${up?'sp-select--sm':prefix?'':'sp-select--block'}" data-sp-toggle>
+      ${prefix?`<span class="sp-select__prefix">${prefix}</span>`:''}<span class="sp-select__value">${items[selected]}</span>${icon('chevron-down','sp-select__caret')}</button>
+    <div class="sp-pop sp-menu sp-pop--start ${up?'sp-pop--up':''}">${items.map((v,i)=>`<button class="sp-menu__item ${i===selected?'is-checked':''}" data-index="${i}"><span class="sp-menu__text">${v}</span>${i===selected?icon('check','sp-menu__check'):''}</button>`).join('')}</div></div>`;
+}
+function targets(key){
+  return [['供应批次',['12 月补充批次 · 03','12 月补充批次 · 02']],['客户端模板',['Antigravity 标准版','Antigravity 专业版']]].map(([name,items],i)=>
+    field(name,`<div class="sp-field-pair">${select(key+i,items)}<button class="sp-icon-btn sp-icon-btn--bordered" data-options aria-label="刷新批次与模板" data-sp-tip="刷新批次与模板" ${write()}>${icon('refresh-cw')}</button></div>`)).join('');
+}
+function steps(titles,current){
+  return `<div class="sp-steps">${titles.map((t,i)=>`<div class="sp-step is-${i<current?'done':i===current?'active':'todo'}" ${i===current?'aria-current="step"':''}>
+    <span class="sp-step__index">${i<current?icon('check'):i+1}</span><span class="sp-step__text"><span class="sp-step__title">${t}</span></span></div>`).join('')}</div>`;
+}
+function copyField(name,value,open=''){
+  return field(name,`<div class="${open?'sp-field-pair':''}"><div class="sp-copy pg-copy"><span class="sp-copy__value"><span>${value}</span></span><button class="sp-copy__btn" data-sp-copy>${icon('copy')}复制</button></div>
+    ${open?`<button class="sp-btn" id="${open}" ${write()}>${icon('external-link')}打开</button>`:''}</div>`);
+}
+function confirmAction(title,desc,action,run,local=false){
+  $('#confirm').innerHTML=`<section class="sp-dialog sp-dialog--sm sp-confirm" role="alertdialog" aria-modal="true" aria-labelledby="question">
+    <div class="sp-dialog__body"><span class="sp-confirm__icon">${icon('triangle-alert')}</span><div class="sp-confirm__title" id="question">${title}</div>
+    <div class="sp-confirm__text">${desc}</div></div>
+    <div class="sp-dialog__foot"><button class="sp-btn" data-sp-close>取消</button><button id="accept" class="sp-btn sp-btn--danger" ${local?'':write()}>${action}</button></div></section>`;
+  $('#accept').onclick=()=>{SP.close(); if(local||!offline)run()};
+  SP.open('confirm');
+}
+
+// 供应账号的查询与分页只作用于列表，不改变仪表数据。
+const products=['Antigravity','Claude Code（20x）'];
+const accounts=Array.from({length:352},(_,i)=>{
+  const product=i>=328?1:0;
+  const status=[2,2,0,4,3,2,1,2,5,4,2,2,4,2,2,2,0,2,2,4][i%20];
+  const current=[2,4,0].includes(status)?(i*137%1987+268)/100:0;
+  return {name:product?`cc-max-${pad(i-327)}@example.com`:`ag-${['ultra','pro','free'][i%3]}-${pad(i+1)}@example.com`,
+    product,status,current,total:current+(i*3417%46332+2814)/100};
+});
+let query;
+const skel = w=>`<span class="sp-skel sp-skel--text" style="display:inline-block;width:${w}"></span>`;
+function overview(){
+  query={q:'',status:0,product:0,page:1,size:20};
+  $('#overview').innerHTML=`<div class="sp-metrics pg-metrics">
+    ${[['可用容量',248,'可继续接收的账号数'],['账号总数',352,'Antigravity 328 · Claude Code 24'],['近 24 小时活跃账号',296,'占账号总数 <b>84.09%</b>']].map(([title,v,sub],i)=>`
+      <div class="sp-metric"><span class="sp-metric__label">${title}</span><div class="sp-metric__value">${loading?skel('72px'):`${v}<small>个</small>`}</div>
+      <span class="sp-metric__sub">${loading?skel('108px'):sub}</span></div>`).join('')}</div>
+    <div class="sp-panel"><div class="sp-filterbar">
+      <label class="sp-search">${icon('search')}<input class="sp-input" id="q" placeholder="搜索邮箱 / 账号 ID" type="search" aria-label="搜索邮箱或账号 ID"></label>
+      ${select('status',['全部',...labels],'状态')}${select('product',products,'类型')}
+      <button class="sp-btn sp-btn--primary" id="search">查询</button>
+      <div class="sp-filterbar__right"><span class="sp-filterbar__count" id="count"></span></div></div>
+      <table class="sp-table"><colgroup><col style="width:32%"><col style="width:21%"><col style="width:15%"><col><col></colgroup>
+        <thead><tr><th>账号标识</th><th>类型</th><th>状态</th>${['本次收益','累计收益'].map((t,i)=>`<th class="is-num" aria-sort="none"><button class="sp-th-sort" data-sort="${i?'total':'current'}">${t}${icon('chevrons-up-down')}</button></th>`).join('')}</tr></thead>
+        <tbody id="accounts"></tbody></table><div class="sp-panel__foot"><div></div><div id="pager" class="sp-pagination"></div></div></div>`;
+  if(loading)$('#overview').querySelectorAll('input,button').forEach(el=>el.disabled=true);
+  $('#search').onclick=search;
+  $('#q').onsearch=search;
+  $('#q').onkeydown=e=>{if(e.key==='Enter')search()};
+  renderList();
+}
+function search(){
+  query.q=$('#q').value.trim().toLowerCase(); query.page=1; renderList();
+}
+function renderList(){
+  const {page,size,q,product,status}=query;
+  const list=accounts.filter(a=>a.product===product&&(!status||a.status===status-1)&&a.name.includes(q));
+  const sort=$('#overview th[aria-sort]:not([aria-sort="none"])');
+  if(sort){
+    const key=sort.firstElementChild.dataset.sort;
+    list.sort((a,b)=>(a[key]-b[key])*(sort.ariaSort==='ascending'?1:-1));
+  }
+  const total=list.length, pages=Math.ceil(total/size);
+  $('#count').innerHTML=loading?skel('66px'):`共 <b>${total}</b> 个账号`;
+  $('#accounts').innerHTML=loading?`<tr>${['66%','60%','48%','45%','50%'].map((w,i)=>`<td class="${i>2?'is-num':''}">${skel(w)}</td>`).join('')}</tr>`.repeat(12):
+    list.slice((page-1)*size,page*size).map(a=>`<tr><td>${cell(a.name)}</td><td>${products[a.product]}</td><td>${statusTag(a.status)}</td><td class="is-num">${SP.fmt.usd(a.current)}</td><td class="is-num">${SP.fmt.usd(a.total)}</td></tr>`).join('')||
+    `<tr class="sp-table__empty"><td colspan="5"><div class="sp-empty sp-empty--compact"><span class="sp-empty__icon">${icon('search')}</span><div class="sp-empty__title">没有匹配的账号</div><button class="sp-link" id="reset">清除筛选</button></div></td></tr>`;
+  if($('#reset'))$('#reset').onclick=overview;
+  const btn=(n,label)=>`<button class="sp-page-btn ${n===page?'is-active':''}" data-page="${n}" ${n<1||n>pages?'disabled':''}>${label}</button>`;
+  $('#pager').innerHTML=loading?skel('180px'):`<span class="sp-pagination__total">共 <b>${total}</b> 条</span>${select('size',['20 条 / 页','50 条 / 页','100 条 / 页'],'',[20,50,100].indexOf(size),true)}
+    ${btn(page-1,icon('chevron-left'))}${Array.from({length:pages},(_,i)=>i+1).map(n=>n===1||n===pages||Math.abs(n-page)<=2?btn(n,n):Math.abs(n-page)===3?'<span class="sp-page-ellipsis">…</span>':'').join('')}${btn(page+1,icon('chevron-right'))}`;
+}
+
+
+// 批量导入只使用脱敏行。拖入文件和粘贴都在本地转换后显示。
+let jobs, rows, checked, filter;
+function batch(){
+  jobs=[
+    ['NM-1218-042','华东补充 · 下午批次',0,32,50,2],
+    ['NM-1218-041','标准池 · 常规补充',4,28,28,0],
+    ['NM-1218-040','北辰数据 · 上午批次',5,16,24,1],
+    ['NM-1217-039','专业版 · 回补',3,0,12,12]
+  ];
+  $('#batch').innerHTML=`<div class="sp-panel">${head('新建导入任务','<span class="sp-panel__meta">Antigravity</span>')}
+    <div class="sp-panel__body sp-stack-v pg-batch">
+      <div class="pg-config">${targets('batchTarget')}
+      ${field('并发数',`<div class="sp-number"><button aria-label="减少并发">${icon('minus')}</button><input type="number" aria-label="并发数" min="1" value="3" id="concurrency"><button aria-label="增加并发">${icon('plus')}</button></div>`)}</div>
+      <details class="sp-disclosure"><summary>${icon('chevron-right')}<span class="sp-disclosure__title">更多设置</span><span class="sp-disclosure__summary" id="summary"></span></summary>
+        <div class="sp-disclosure__body sp-form sp-form--cols-3 pg-form">
+          ${field('代理模式',select('proxy',['供应商自带代理','平台代理','不指定（按国家）']))}
+          ${field('代理国家（可选）',input('country','代理国家','例如 US','US'))}
+          ${field('任务来源名（可选）',input('source','任务来源名','留空自动生成'))}
+          <label class="sp-check"><input type="checkbox" checked id="clean"><span class="sp-check__box"></span>失败时自动清理</label>
+        </div></details>
+      <div class="pg-grid">
+        <div class="sp-paste">
+          <div class="sp-paste__head"><label class="sp-paste__label" for="paste">粘贴凭据</label><span>预览仅用示例数据</span><span class="sp-paste__count" id="counts" aria-live="polite"></span></div>
+          <textarea class="sp-paste__input" autocomplete="off" spellcheck="false" id="paste" placeholder="支持 JSON 数组，或每行一条&#10;email|refresh_token&#10;email|refresh_token|proxy_url"></textarea>
+          <div class="sp-paste__foot">${icon('file-up')}拖入 .txt / .json 文件，或<button class="sp-link" id="pick">选择文件</button>
+          <input type="file" accept=".txt,.json" id="upload" hidden><span class="sp-paste__foot-right"><button class="sp-link sp-link--muted" id="sample">填入示例</button><button class="sp-link sp-link--muted" id="clear">清空</button></span></div>
+          <div class="sp-paste__drop">${icon('file-up')}松开即可追加文件</div>
+        </div>
+        <div id="preview" class="sp-parse"></div>
+      </div>
+      <div class="sp-row sp-row--between" id="batchActions"></div>
+    </div></div>
+    <div class="sp-panel" id="jobs"></div>`;
+  $('#batch').oninput=e=>{
+    if(e.target.id==='paste'){
+      const area=e.target;
+      if(area.value.trim().startsWith('[')){
+        const raw=area.value;
+        area.value='';parse();insertRows(raw);
+      }else{
+        area.value=area.value.replace(/\|[^|\r\n]*/g,v=>'|'+'•'.repeat(v.length-1));
+        parse();
+      }
+    }
+    else if(e.target.id!=='upload')invalidate();
+  };
+  $('#pick').onclick=()=>$('#upload').click();
+  $('#upload').onchange=async e=>{
+    const file=e.target.files[0]; if(!file)return;
+    const raw=await file.text();
+    if(!e.target.isConnected)return;
+    insertRows(raw,true); e.target.value='';
+  };
+  $('#paste').onpaste=e=>{e.preventDefault();insertRows(e.clipboardData.getData('text'))};
+  $('#batch .sp-paste').ondrop=async e=>{
+    e.preventDefault(); e.stopPropagation(); e.currentTarget.classList.remove('is-dragover');
+    const target=$('#paste');
+    const files=[...e.dataTransfer.files];
+    if(!files.length)insertRows(e.dataTransfer.getData('text'));
+    for(const f of files){const raw=await f.text(); if(target.isConnected)insertRows(raw,true)}
+  };
+  $('#sample').onclick=sample;
+  $('#clear').onclick=()=>confirmAction('清空 '+rows.length+' 条输入？','输入和预检结果将被清除，已提交的任务不受影响。','清空',resetInput,true);
+  renderJobs(); summary();
+  if(['precheck','drawer'].includes(scenario)){sample();checked=true;preview()}else parse();
+}
+function resetInput(){ $('#paste').value='';parse() }
+function summary(){
+  $('#summary').textContent=[$('#proxy .sp-select__value').textContent,$('#country').value.trim()||'不限国家',$('#source').value.trim()||'自动命名',$('#clean').checked?'失败时自动清理':'失败时保留'].join('  ·  ');
+}
+function invalidate(){
+  summary();
+  if(checked){checked=false;preview()}
+}
+function sample(){
+  $('#paste').value=Array.from({length:48},(_,i)=>`${email(i===2?61:61+i)}|${i===4?'':'••••••••'}${i%5===1?'|••••':''}`).join('\n');
+  parse();
+}
+function insertRows(raw,append=false){
+  const area=$('#paste');
+  if(raw.trim().startsWith('[')){
+    try{
+      raw=JSON.parse(raw).map(v=>typeof v==='string'?v:[v?.email,v?.refresh_token,v?.proxy_url].join('|')).join('\n');
+    }catch{return warn('JSON 数组格式有误，请检查后重试')}
+  }
+  if(append)area.value=(area.value.trimEnd()?area.value.trimEnd()+'\n':'')+raw;
+  else area.setRangeText(raw,area.selectionStart,area.selectionEnd,'end');
+  parse(true);
+}
+function parse(mask=false){
+  const area=$('#paste'), seen=new Map();
+  rows=area.value.split(/\r?\n/).map((s,i)=>{
+    const [address,token,proxy,...extra]=s.trim().split('|');
+    const ok=/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(address);
+    const name=ok?address:'—';
+    const key=name.toLowerCase();
+    const reason=!ok?'邮箱格式有误':!token?.trim()?'缺少 RT':extra.length?'列数有误':seen.has(key)?`同第 ${seen.get(key)} 行`:'';
+    const kind=!reason?0:reason.startsWith('同第')?1:2;
+    if(!kind)seen.set(key,i+1);
+    return {n:i+1,name,reason,kind,rt:token?.trim()?'••••••••':'—',proxy:!!proxy,empty:!s.trim()};
+  }).filter(r=>!r.empty);
+  if(mask){
+    area.value=area.value.replace(/\|[^|\r\n]+/g,'|••••••••');
+  }
+  checked=false;filter=-1;preview();
+}
+function preview(){
+  const counts=[0,1,2].map(i=>rows.filter(r=>r.kind===i).length);
+  const valid=counts[0];
+  $('#counts').innerHTML = `<span>共 <b>${rows.length}</b> 行</span>`;
+  $('#preview').hidden = !rows.length;
+  $('#sample').hidden = !!rows.length;
+  $('#clear').hidden = !rows.length;
+  $('#preview').innerHTML=`${SP.parseHead([rows.length,...counts],filter,[-1,0,1,2])}
+    <div class="sp-parse__body"><table class="sp-table sp-table--compact">
+    <colgroup><col style="width:54px"><col><col style="width:104px"><col style="width:146px"></colgroup>
+    <thead><tr><th class="is-line">行号</th><th>账号标识</th><th>凭据（脱敏）</th><th>解析结果</th></tr></thead>
+    <tbody>${rows.filter(r=>filter<0||r.kind===filter).map(r=>`<tr class="${['','is-dup','is-invalid'][r.kind]}">
+      <td class="is-line">${r.n}</td><td>${cell(r.name)}</td><td class="mono">${r.rt}</td>
+      <td title="${r.reason}">${tag(['有效','重复','无效'][r.kind],['ok','warn','bad'][r.kind])}<span class="sp-parse__reason">${r.reason}</span></td></tr>`).join('')||'<tr><td colspan="4" class="is-center sp-text-muted">暂无匹配行</td></tr>'}</tbody></table></div>
+    <div class="sp-parse__foot"><span class="${checked?'sp-text-ok sp-strong':''}">${checked?`预检通过，可导入 ${valid} 条`:'本地解析 · 等待预检'}</span><span>${checked?`跳过 ${rows.length-valid} 条`:'按邮箱去重'}</span></div>`;
+  $('#batchActions').innerHTML=`${steps(['预检','提交'],checked?1:0)}<div class="sp-row">
+    <button class="sp-btn ${checked?'':'sp-btn--primary'}" id="check" ${write()} ${!valid?'disabled':''}>${icon('file-search')}${checked?'重新预检':'预检'}</button>
+    <button class="sp-btn ${checked?'sp-btn--primary':''}" id="submitBatch" ${write()} ${checked?'':'disabled'}>${icon('upload')}提交批量任务${checked?`（${valid}）`:''}</button></div>`;
+  $('#check').onclick=()=>{
+    if(!$('#concurrency').checkValidity()||!$('#concurrency').value)return warn('并发数须为正整数');
+    checked=true;preview();
+  };
+  $('#submitBatch').onclick=()=>{
+    if(!checked||offline)return;
+    jobs.unshift([`NM-1218-${pad(39+jobs.length)}`,$('#source').value.trim()||'自动导入 · 12 月 18 日',1,0,valid,0,rows.filter(r=>!r.kind)]);
+    resetInput();renderJobs();notify('已创建示例任务');
+  };
+}
+function renderJobs(){
+  $('#jobs').innerHTML=`${head('导入任务','<span class="sp-panel__meta">进度按成功数 / 总数显示</span>')}
+    <table class="sp-table"><colgroup><col style="width:21%"><col><col style="width:13%"><col style="width:24%"><col style="width:148px"></colgroup>
+    <thead><tr><th>任务 ID</th><th>来源名</th><th>状态</th><th class="is-num">进度</th><th class="is-actions">操作</th></tr></thead>
+    <tbody>${jobs.map(([id,name,s,done,total],i)=>`<tr><td>${cell(id)}</td><td>${cell(name,'')}</td><td>${statusTag(s)}</td>
+      <td><div class="sp-load pg-progress"><span class="sp-bar sp-bar--md"><i class="sp-c-${s===4?'ok':s===5?'muted':'accent'}" style="width:${100*done/total}%"></i></span><span class="num">${done} / ${total}</span></div></td>
+      <td class="is-actions"><div class="sp-row-actions"><button class="sp-link" data-job="${i}">查看明细</button>
+      <div class="sp-dropdown"><button class="sp-icon-btn" aria-label="更多操作" data-sp-toggle ${s>1?'disabled':''}>${icon('ellipsis')}</button>
+      <div class="sp-pop sp-menu sp-pop--up"><div class="sp-menu__label">任务操作</div><div class="sp-menu__sep"></div>
+      <button class="sp-menu__item sp-menu__item--danger" data-stop="${i}" ${write()} ${s>1?'disabled':''}>${icon('circle-pause')}停止</button></div></div></div></td></tr>`).join('')}</tbody></table>`;
+}
+function openRows(i){
+  const [id,name,s,done,total,failed,source]=jobs[i];
+  const remaining=total-done-failed;
+  let successes=0,failures=0;
+  const detail=Array.from({length:total},(_,j)=>{
+    const bad=failures<failed&&([2,7].includes(j)||successes===done);
+    const state=bad?3:successes<done?2:s===5?5:s===0&&j===done+failed?0:1;
+    if(bad)failures++; if(state===2)successes++;
+    const error=bad?(j===2?'代理连接超时，请检查代理地址与网络配置后重新导入':'授权已失效，请重新获取授权后再试'):'';
+    return `<tr><td class="is-num">${source?.[j].n||j+1}</td><td>${cell(source?.[j].name||email(j+1))}</td><td>${statusTag(state)}</td><td>${error?cell(error,'is-error'):'<span class="sp-text-muted">—</span>'}</td></tr>`;
+  });
+  $('#drawer').innerHTML=`<section class="sp-drawer" role="dialog" aria-modal="true" aria-label="任务明细">
+    <div class="sp-drawer__head"><div class="sp-drawer__titles"><div class="sp-drawer__title">任务明细</div><div class="sp-drawer__desc mono">${id}</div></div><button class="sp-icon-btn" data-sp-close aria-label="关闭">${icon('x')}</button></div>
+    <div class="sp-drawer__body pg-rows">
+      <div class="sp-row sp-row--between"><span class="sp-truncate" title="${esc(name)}">${esc(name)}</span>${statusTag(s)}</div>
+      <div class="sp-results"><div class="sp-results__head">
+        <span class="sp-results__stat is-ok">${icon('circle-check')}成功 <b>${done}</b></span>
+        <span class="sp-results__stat is-bad">${icon('circle-x')}失败 <b>${failed}</b></span>
+        <span class="sp-results__stat">${s===5?'已停止':'未完成'} <b>${remaining}</b></span><span class="sp-results__meta">共 ${total} 条</span></div>
+        <div class="sp-results__list"><table class="sp-table"><colgroup><col style="width:52px"><col style="width:188px"><col style="width:82px"><col></colgroup>
+        <thead><tr><th class="is-num">行号</th><th>账号</th><th>状态</th><th>错误信息</th></tr></thead><tbody>${detail.join('')}</tbody></table></div>
+      </div></div><div class="sp-drawer__foot"><button class="sp-btn" data-sp-close>关闭</button></div></section>`;
+  SP.open('drawer');
+}
+
+
+// 授权动作只推进本地演示，不请求第三方，不保存凭据。
+const authUrl='https://accounts.example.com/oauth/authorize';
+let loginStep, loginDone;
+function login(initial=0){
+  loginStep=initial; loginDone=false;
+  $('#login').innerHTML=`<div class="pg-login">
+    <div class="sp-panel">${head('会话设置')}<div class="sp-panel__body sp-stack-v" id="loginFields">
+      ${targets('loginTarget')}
+      ${field('账号标识',input('loginName','账号标识','邮箱或标识',loginStep?email(61):''))}
+      <div class="sp-form sp-form--cols-2">${field('代理模式',select('loginProxy',['平台代理','自定义代理']))}
+      ${field('自定义代理 URL',input('proxyUrl','自定义代理 URL','可选','','password'))}</div>
+      ${field('Antigravity RT 直传（可选）',input('agRt','Antigravity RT','填写 Refresh Token','','password'))}
+      <button class="sp-btn sp-btn--primary" id="start" ${write()}>创建会话</button>
+    </div></div>
+    <div class="sp-panel">${head('自助登录','<button class="sp-link sp-link--danger" id="abandon" '+write()+'>放弃会话</button>')}
+      <div class="pg-flow" id="flow"></div></div></div>`;
+  $('#start').onclick=()=>{
+    if(!$('#loginName').value.trim())return warn('请填写账号标识');
+    loginStep=1; flow();
+  };
+  $('#abandon').onclick=()=>confirmAction('放弃 1 个登录会话？',loginStep?'当前授权链接和回调将无法继续使用，需要重新创建会话。':'将清空尚未提交的会话设置。','确认放弃',()=>{
+    login();notify('已放弃会话');
+  });
+  flow();
+}
+function flow(){
+  $('#loginFields').querySelectorAll('input,button').forEach(el=>el.disabled=offline||loginStep>0);
+  $('#start').hidden=loginStep>0;
+  $('#flow').innerHTML=`${steps(['创建会话','打开授权链接','提交回调','查看状态'],loginDone?4:loginStep)}
+    <div class="sp-step-body sp-stack-v">
+      ${!loginStep?`<div class="sp-empty sp-empty--compact"><span class="sp-empty__icon">${icon('log-in')}</span><div class="sp-empty__title">等待创建会话</div><div class="sp-empty__desc">填写左侧设置后，在这里获取授权链接。</div></div>`:
+      `${copyField('交付单 ID','DL-1218-0096')}
+       ${loginStep<3?copyField('授权链接',authUrl,'openAuth'):''}
+       ${loginStep===1?`<div class="sp-alert sp-alert--info">${icon('info')}<div class="sp-alert__body">使用左侧账号完成授权，复制浏览器地址栏中的完整回调链接。</div></div>
+       <div class="sp-form__actions"><button class="sp-btn sp-btn--primary" id="next" ${write()}>已授权，粘贴回调${icon('arrow-right')}</button></div>`:''}
+       ${loginStep===2?`${field('回调链接',input('callback','回调链接','粘贴完整回调链接','','password'))}
+        <div class="sp-form__actions"><button class="sp-btn" id="back">上一步</button><button class="sp-btn sp-btn--primary" id="send" ${write()}>提交回调</button></div>`:''}
+       ${loginStep===3?`<div class="sp-row sp-row--between"><div class="sp-row">登录状态 ${loginDone?statusTag(2):statusTag(1)}</div><button class="sp-btn" id="poll" ${write()}>${icon('refresh-cw')}刷新状态</button></div>`:''}`}
+    </div>`;
+  if($('#openAuth'))$('#openAuth').onclick=()=>{notify('演示授权已打开，请粘贴示例回调');loginStep=2;flow()};
+  if($('#next'))$('#next').onclick=()=>{loginStep=2;flow()};
+  if($('#back'))$('#back').onclick=()=>{loginStep=1;flow()};
+  if($('#send'))$('#send').onclick=()=>{
+    if(!$('#callback').value.trim())return warn('请先粘贴回调链接');
+    loginStep=3;flow();
+  };
+  if($('#poll'))$('#poll').onclick=()=>{loginDone=true;flow();notify('状态已刷新')};
+}
+let records;
+function rt(step){
+  $('#rt').innerHTML=`<div class="sp-panel">${head('Google 授权','<span class="sp-panel__meta">Refresh Token 仅支持复制</span>')}
+    <div class="pg-flow pg-form">${steps(['获取 Google 授权链接','粘贴回调链接','换取 Refresh Token'],step)}
+    <div class="sp-step-body sp-stack-v">
+      ${step===0?`<div class="sp-row sp-row--between"><span class="pg-sub">请使用需要提取 RT 的 Google 账号完成授权。</span><button class="sp-btn sp-btn--primary" id="getUrl" ${write()}>${icon('link')}获取 Google 授权链接</button></div>`:
+        step===3?`<div class="sp-alert sp-alert--ok">${icon('circle-check')}<div class="sp-alert__body"><strong>提取成功</strong>　<span class="mono">${records[0]}</span> 已保存至历史记录。</div>
+        <div class="sp-alert__actions"><button class="sp-btn sp-btn--sm" id="again" ${write()}>继续提取</button></div></div>`:
+        `${copyField('Google 授权链接',authUrl+'?client=google','google')}
+        ${field('Google 授权回调链接',input('rtCallback','Google 授权回调链接','授权后，粘贴完整回调链接','','password'))}
+        <div class="sp-form__actions"><button class="sp-btn" id="getUrl" ${write()}>重新获取链接</button><button class="sp-btn sp-btn--primary" id="exchange" disabled>换取 Refresh Token</button></div>`}
+    </div></div></div>
+    <div class="sp-panel">${head('历史记录',`<span class="sp-panel__meta">共 ${records.length} 条</span>`)}
+    <table class="sp-table"><thead><tr><th>邮箱</th><th class="is-actions">操作</th></tr></thead><tbody>
+    ${records.map(v=>`<tr><td>${cell(v)}</td><td class="is-actions"><button class="sp-link" data-rt ${write()}>${icon('copy','sp-ic--sm')}复制 RT</button></td></tr>`).join('')}</tbody></table></div>`;
+  if($('#again'))$('#again').onclick=()=>rt(0);
+  if($('#getUrl'))$('#getUrl').onclick=()=>rt(1);
+  if(!$('#google'))return;
+  $('#google').onclick=()=>{notify('演示授权已打开，请粘贴示例回调');$('#rtCallback').focus()};
+  $('#rtCallback').oninput=e=>{
+    const filled=!!e.target.value.trim();
+    $('#exchange').disabled=offline||!filled;
+    $('#rt .sp-steps').outerHTML=steps(['获取 Google 授权链接','粘贴回调链接','换取 Refresh Token'],filled?2:1);
+  };
+  $('#exchange').onclick=()=>{records.unshift(email(55+records.length));rt(3)};
+}
+let deliveries;
+function manual(invalid=false){
+  $('#manual').innerHTML=`<div class="sp-panel">${head('新建交付单','<span class="sp-panel__meta">带 * 的为必填项</span>')}
+    <div class="sp-panel__body"><div class="pg-limit">
+      <div class="pg-group"><h3 class="sp-section-title">投放目标</h3><div class="sp-form sp-form--cols-2">${targets('manualTarget')}</div></div>
+      <div class="pg-group"><h3 class="sp-section-title">账号凭据</h3><div class="sp-form sp-form--cols-3">
+        <label class="sp-field" id="required"><span class="sp-field__label is-required">账号标识</span>${input('identifier','账号标识','邮箱或用户名')}
+        <span class="sp-field__error" id="error" hidden>${icon('circle-alert')}请输入邮箱或用户名</span></label>
+        ${secret('password','登录密码','选填',invalid?'••••••••':'')}
+        ${field('辅助邮箱',input('recovery','辅助邮箱','选填',invalid?'backup@example.com':''))}
+        ${secret('factor','2FA 密钥','选填',invalid?'••••••••':'')}${secret('session','Session Key','选填',invalid?'••••••••':'')}
+      </div></div>
+      <div class="pg-group"><h3 class="sp-section-title">补充信息</h3><div class="sp-form sp-form--cols-2">${secret('material','代理材料','选填')}
+      ${field('补充说明',input('supplement','补充说明','选填，请勿填写账号凭据'))}</div></div>
+      <div class="sp-form__actions"><button class="sp-btn sp-btn--primary" id="create" ${write()}>${icon('send')}提交交付单</button></div>
+    </div></div></div>
+    <div class="sp-panel">${head('交付单列表',`<span class="sp-panel__meta">共 ${deliveries.length} 条</span>`)}
+    <table class="sp-table"><colgroup><col style="width:30%"><col><col style="width:22%"></colgroup>
+    <thead><tr><th>交付单 ID</th><th>账号标识</th><th>状态</th></tr></thead>
+    <tbody>${deliveries.map(([id,name,s])=>`<tr><td>${cell(id)}</td><td>${cell(name)}</td><td>${statusTag(s)}</td></tr>`).join('')}</tbody></table></div>`;
+  function validate(error){
+    $('#required').classList.toggle('is-error',error);$('#error').hidden=!error;
+    $('#identifier').setAttribute('aria-invalid',error);
+  }
+  $('#identifier').setAttribute('aria-describedby','error');
+  $('#identifier').required=true;
+  $('#identifier').oninput=()=>validate(!$('#identifier').value.trim());
+  validate(invalid);
+  $('#create').onclick=()=>{
+    const name=$('#identifier').value.trim();
+    if(!name){validate(true);$('#identifier').focus();return}
+    deliveries.unshift([`DL-1218-${String(82+deliveries.length).padStart(4,'0')}`,name,1]);
+    manual();notify('已提交示例交付单');
+  };
+}
+
+const tabs={overview:'概览与账号',batch:'批量导入',login:'自助登录',rt:'RT 提取',manual:'手动交付单'};
+function activate(key){
+  Object.keys(tabs).forEach(k=>$('#'+k).hidden=k!==key);
+  $('#tabs').querySelectorAll('button').forEach(b=>{
+    b.classList.toggle('is-active',b.dataset.tab===key);
+    b.setAttribute('aria-selected', b.dataset.tab===key);
+  });
+}
+document.addEventListener('sp:change',e=>{
+  if(e.target.id==='tabs')activate(e.detail.value);
+  if(e.target.closest('#preview')){filter=Number(e.detail.value);preview()}
+});
+document.addEventListener('click',e=>{
+  const b=e.target.closest('button');
+  if(!b||b.disabled)return;
+  const d=b.dataset;
+  if('spReconnect' in d&&offline)setTimeout(()=>{if(scenario==='offline')SP.setReview({state:'default'})},950);
+  if('page' in d){query.page=Number(d.page);renderList()}
+  if('sort' in d)setTimeout(()=>{query.page=1;renderList()});
+  if('index' in d){
+    const key=b.closest('.sp-dropdown').id;
+    if(['size','status','product'].includes(key)){
+      query[key]=key==='size'?[20,50,100][d.index]:Number(d.index);search();
+    }
+    if(b.closest('#batch'))setTimeout(invalidate);
+  }
+  if('options' in d){notify('批次与模板已刷新');if(b.closest('#batch'))invalidate()}
+  if('eye' in d){
+    const el=$('#'+d.eye),show=el.type==='password';
+    el.type=show?'text':'password';
+    b.innerHTML=icon(show?'eye-off':'eye');
+    b.ariaLabel=(show?'隐藏':'显示')+el.ariaLabel;
+  }
+  if('rt' in d)notify('复制演示完成，未写入真实 RT');
+  if('job' in d)openRows(+d.job);
+  if('stop' in d){
+    const job=jobs[d.stop];
+    confirmAction('停止 1 个导入任务？',`将向 ${job[0]} 发送停止请求，尚未处理的账号可能不会导入。已成功导入的 ${job[3]} 个账号会保留。`,'确认停止',()=>{
+      job[2]=5;renderJobs();notify('已发送停止信号');
+    });
+  }
+});
+SP.review({
+  title:'账号供应',
+  states:[
+    {id:'default',label:'概览默认'},{id:'precheck',label:'批量导入 · 已预检'},
+    {id:'drawer',label:'任务明细'},{id:'login',label:'自助登录 · 第 2 步'},
+    {id:'rt',label:'RT 提取成功'},{id:'validation',label:'交付单校验失败'},
+    {id:'offline',label:'Supply Hub 未连接'},{id:'loading',label:'加载中'}
+  ],
+  onChange({state}){
+    if(state==='offline')SP.shell.set({conn:'partial'});
+    if(state===scenario){
+      if(state==='drawer')openRows(0);
+      return;
+    }
+    scenario=state; offline=state==='offline';loading=state==='loading';
+    $('#offline').hidden=!offline;
+    $('#health').innerHTML=`<button class="sp-pill" id="connection" title="Supply Hub" aria-label="查看 Supply Hub 连接状态"></button>
+      <span class="sp-updated">${loading?'正在加载…':offline?'16:35 更新':'16:42 更新'}</span>
+      <button class="sp-btn" id="refresh" ${loading?'disabled':''}>${icon('refresh-cw')}刷新</button>`;
+    SP.hubConnection($('#connection'),!offline);
+    $('#refresh').onclick=()=>offline?warn('Supply Hub 未连接，仍显示上次同步的数据'):notify('已刷新全部数据');
+    $('#reconnect').onclick=()=>{SP.setReview({state:'default'});notify('Supply Hub 已连接')};
+    $('#tabs').innerHTML=Object.entries(tabs).map(([k,title])=>`<button class="sp-tab" role="tab" data-tab="${k}" ${loading?'disabled':''}>${title}</button>`).join('');
+    records=[60,59,58,57,56,55].map(email);
+    if(state==='rt')records.unshift(email(61));
+    deliveries=[1,0,4,3].map((s,i)=>[`DL-1218-00${85-i}`,email(52-i),s]);
+    overview();batch();login(state==='login'?1:0);rt(state==='rt'?3:0);manual(state==='validation');
+    activate(({precheck:'batch',drawer:'batch',login:'login',rt:'rt',validation:'manual'})[state]||'overview');
+    if(state==='drawer')openRows(0);
+  }
+});
+</script>
+</body>
+</html>

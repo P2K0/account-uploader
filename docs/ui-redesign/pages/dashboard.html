@@ -1,0 +1,454 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>星枢 · 数据大屏</title>
+<link rel="stylesheet" href="../shared/starpivot-b.css" />
+<script src="../shared/starpivot-b.js"></script>
+<style>
+  /* 以画布内的数据区为准，固定画布缩放时仍按原宽度排版。 */
+  .pg-data { container-type: inline-size; }
+  .pg-data .sp-metric__head { max-width: 264px; }
+  .pg-data .sp-gauge { max-width: 330px; }
+  .pg-group { font-size: 13px; font-weight: 600; }
+  .pg-accounts { margin-top: 4px; display: flex; justify-content: space-between; gap: 4px; max-width: 220px; }
+  @container (width >= 1418px) {
+    .pg-charts { grid-template-columns: 820px minmax(0, 1fr); }
+  }
+  @container (width > 1160px) {
+    .pg-rank-panel { display: flex; flex-direction: column; }
+    .pg-rank-panel .sp-panel__body { flex: 1; display: grid; }
+    .pg-ranking { justify-content: space-evenly; }
+  }
+  .pg-chart { position: relative; }
+  .pg-chart svg { display: block; width: 100%; }
+  .pg-chart text { font-size: 10px; fill: var(--sp-muted); }
+  .pg-chart .pg-peak { fill: var(--sp-bad-text); }
+  .pg-chart .pg-pointer { fill: var(--sp-accent-soft); pointer-events: none; }
+  .pg-chart-tip { top: 16%; width: 182px; padding: 9px 12px; }
+  .pg-chart-tip::after { display: none; }
+  .pg-chart-tip .sp-row { margin-top: 3px; }
+  .pg-chart-tip b { margin-left: auto; }
+  .pg-ranking { padding-top: 4px; }
+  .pg-skeleton { height: 115px; justify-content: space-between; }
+  .pg-skeleton-table { display: grid; grid-template-columns: 13fr 8fr 18fr 6fr 7fr 9fr 10fr 24fr; gap: 24px; padding: 20px 12px; }
+</style>
+</head>
+<body>
+<div class="sp-review"></div>
+<div class="sp-viewport">
+<div class="sp-stage">
+<div class="sp-app" data-nav="dashboard">
+  <aside class="sp-side" aria-label="主菜单"></aside>
+  <div class="sp-main">
+    <header class="sp-topbar"></header>
+    <main class="sp-content">
+      <div class="sp-page-head">
+        <div class="sp-page-head__main">
+          <h1 class="sp-page-title">数据大屏</h1>
+          <p class="sp-page-desc">Antigravity 已授权分组的实时负载、吞吐与消耗，<span id="perspective"></span></p>
+        </div>
+        <div class="sp-page-head__actions">
+          <span class="sp-updated"></span>
+          <div class="sp-seg" role="group" aria-label="时间窗"></div>
+          <button type="button" class="sp-btn" id="refresh"><svg class="sp-ic"><use href="#i-refresh-cw"/></svg>刷新</button>
+        </div>
+      </div>
+      <div id="notice" hidden></div>
+      <div class="sp-stack-v pg-data" id="data"></div>
+    </main>
+  </div>
+</div>
+</div>
+</div>
+
+<template id="empty">
+  <div class="sp-panel">
+    <div class="sp-empty">
+      <span class="sp-empty__icon"><svg class="sp-ic"><use href="#i-inbox"/></svg></span>
+      <span class="sp-empty__title">号池里还没有账号</span>
+      <span class="sp-empty__desc">先去交付页导入账号，导入成功后就能在这里查看负载和消耗。</span>
+      <div class="sp-empty__actions"><a class="sp-btn sp-btn--primary" data-review-link="" href="uploader.html"><svg class="sp-ic"><use href="#i-upload-cloud"/></svg>去交付</a></div>
+    </div>
+  </div>
+</template>
+<script>
+  const $ = selector => document.querySelector(selector);
+  const { int, usd, compact, pct } = SP.fmt;
+  const sum = values => values.reduce((a, b) => a + b, 0);
+  const pad = n => String(n).padStart(2, '0');
+  const money = cents => usd(cents / 100);
+  const cumulative = values => {
+    let total = 0;
+    return values.map(v => total += v);
+  };
+
+  // B 稿示例。按分记录各组模型消耗，排行和分布使用同一份数据。
+  const models = [
+    ['gemini-3-pro-preview', 186240], ['claude-sonnet-4-5', 171520],
+    ['gemini-2.5-flash', 158930], ['gemini-2.5-pro', 79410],
+    ['claude-opus-4-1', 56880], ['gemini-3-flash', 33150], ['claude-haiku-4-5', 22200],
+  ];
+  const groups = [
+    { name: 'AG-Ultra 主池', rpm: 612.4, online: 142, cooling: 8, active: 228, cap: 300, requests: 352180,
+      costs: [28512, 42716, 0, 9150, 22890, 0, 412] },
+    { name: 'AG-Pro 标准池', rpm: 498.1, online: 131, cooling: 9, active: 152, cap: 220, requests: 268410,
+      costs: [30144, 27569, 135, 3747, 0, 1862, 758] },
+    { name: 'AG-Free 备用池', rpm: 173.5, online: 45, cooling: 4, active: 32, cap: 80, requests: 87740,
+      costs: [2484, 0, 9495, 4363, 0, 0, 0] },
+  ];
+  const today = [29600,23600,18800,16400,15200,17200,24400,34800,44800,53200,59600,63200,58400,61600,65200,68400,53930];
+  const rates = [1.1,1,0.9,0.9,1,1.2,1.3,1.2,1.4,1.6,3.4,1.8,1.3,1.2,1.1,1.3,1.2];
+  const yesterday = [31100,24200,20700,16000,15400,16800,21100,34200,41600,50200,57800,60200,55000,59100,62300,65400,60100,60100,56200,48600,44700,39800,36300,33700];
+  const days = [292420,328300,317520,369330,412150,354200,402640,315270,350410,372920,401800,453310,480810,447400,534380,512610,524130,578210,561500,624600,665420,694720,757840,906700,929470,991200,985300,1024510,sum(yesterday),sum(today)];
+  const failures = values => values.map((v, i) => Math.round(v * rates[i % rates.length] / 100));
+  const dailyFailures = failures(days);
+  dailyFailures.splice(-2, 2, sum(failures(yesterday)), sum(failures(today)));
+  const windows = {
+    '1h': { label: '近 1 小时', grain: '按 5 分钟', step: 5, values: [5680,5660,5690,5750,6060,6360,6200,6350,6480,6500,6430,6420], axes: [8000,240] },
+    '6h': { label: '近 6 小时', grain: '按 15 分钟', step: 15, values: [14940,15700,15500,15600,16000,14500,14300,14800,15000,14940,15200,15600,15800,16000,16400,16600,17000,16900,17200,17000,17400,18350,19100,19350], axes: [20000,600] },
+    today: { label: '今日', grain: '按小时', values: today, axes: [80000,2400] },
+    yesterday: { label: '昨日', grain: '按小时', values: yesterday, axes: [80000,2400] },
+    '7d': { label: '近 7 天', grain: '按天', values: days.slice(-7), daily: true, axes: [1200000,40000] },
+    '30d': { label: '近 30 天', grain: '按天', values: days, daily: true, axes: [1200000,40000] },
+  };
+
+  // 将示例量按累计占比分摊，避免分别取整造成分组与总数不一致。
+  function distribute(total, weights) {
+    const scale = total / sum(weights);
+    const ends = cumulative(weights).map(n => Math.round(n * scale));
+    return ends.map((n, i) => n - (ends[i - 1] || 0));
+  }
+
+  function period(key, offline) {
+    const w = windows[key];
+    const values = w.values.slice();
+    const slots = key === 'today' ? 24 : values.length;
+    const now = offline ? '16:12' : '16:42';
+    if (offline && key === 'today') values[16] = 15360;
+    const labels = Array.from({ length: slots }, (_, i) => {
+      if (w.daily) {
+        const d = new Date(Date.UTC(2026, 11, 19 - slots + i));
+        return pad(d.getUTCMonth() + 1) + '/' + pad(d.getUTCDate());
+      }
+      if (!w.step) return pad(i) + ':00';
+      const t = 16 * 60 + 42 - (slots - i) * w.step;
+      return pad(Math.floor(t / 60)) + ':' + pad(t % 60);
+    });
+    const failed = w.daily ? dailyFailures.slice(-slots) : failures(values);
+    const requests = sum(values);
+    const cents = Math.round(requests / sum(today) * 184237);
+    return { ...w, key, now, labels, slots, values, failed, requests, cents };
+  }
+
+  function snapshot(state, p) {
+    const high = state === 'high';
+    const clean = state === 'clean';
+    const pool = p.daily ? period('today', false) : p;
+    const requests = distribute(pool.requests, groups.map(g => g.requests));
+    const costs = distribute(pool.cents, groups.flatMap(g => g.costs));
+    const rows = groups.map((g, i) => ({
+      ...g, color: 'm' + (i + 1),
+      active: high ? [276, 204, 72][i] : g.active,
+      online: g.online + (clean ? [5, 4, 2][i] : 0),
+      requests: requests[i], costs: costs.slice(i * models.length, (i + 1) * models.length),
+    }));
+    const total = key => sum(rows.map(g => g[key]));
+    return { rows, pool, high, active: total('active'), cap: total('cap'), rpm: total('rpm'),
+      online: total('online'), cooling: total('cooling'), banned: clean ? 0 : 7, auth: clean ? 0 : 4, paused: 2 };
+  }
+
+  function notice(state) {
+    if (state === 'offline') return `
+      <div class="sp-alert sp-alert--bad" role="alert">${SP.icon('circle-x')}
+        <div class="sp-alert__body"><strong>上游网关已离线</strong>，数据停在 16:12。下方显示上次成功获取的数据。</div>
+        <button class="sp-btn sp-btn--sm sp-btn--primary" id="retry">${SP.icon('refresh-cw')}重新连接</button>
+      </div>`;
+    if (['clean', 'loading', 'empty'].includes(state)) return '';
+    const high = state === 'high';
+    return `<div class="sp-alert ${high ? 'sp-alert--bad' : ''}" role="status">
+      ${SP.icon('triangle-alert')}
+      <div class="sp-alert__body">${high
+        ? '<strong>号池接近满载</strong>，实时负载已达 92%。另有 7 个已封禁，4 个需重新授权。'
+        : '<strong>11 个账号需要处理</strong>：7 个已封禁，4 个需重新授权。封禁账号归档后不再占用号池容量。'}</div>
+      <div class="sp-alert__actions">
+        <a class="sp-btn sp-btn--sm" data-review-link="banned" href="accounts.html?status=banned">查看封禁账号</a>
+        <a class="sp-btn sp-btn--sm" data-review-link="needs_auth" href="accounts.html?status=needs_auth">去重新授权</a>
+      </div>
+    </div>`;
+  }
+
+  function stack(items, label) {
+    const total = sum(items.map(item => item.value));
+    return `<div class="sp-stack" role="img" aria-label="${label}" title="${label}">${items.filter(i => i.value).map(i =>
+      `<i class="sp-c-${i.color}" style="width:${i.value / total * 100}%" title="${i.title}"></i>`).join('')}</div>`;
+  }
+
+  function metrics(s, p) {
+    const load = Math.round(s.active * 100 / s.cap);
+    const accounts = [
+      ['ready', s.online, 'ok'], ['cooling', s.cooling, 'accent'], ['paused', s.paused, 'muted'],
+      ['needs_auth', s.auth, 'warn'], ['banned', s.banned, 'bad'],
+    ].map(([key, value, color]) => ({ value, color, title: SP.label('account', key) + ' ' + value }));
+    const detail = accounts.map(a => a.title).join('，');
+    const gauge = SP.svg.gauge({
+      cap: s.cap, step: 50, major: 100, warnAt: .9, label: `在途并发 ${s.active}，容量 ${s.cap}，警戒线 90%`,
+      segments: s.rows.map(g => ({ v: g.active, c: s.high ? 'bad' : g.color })),
+    });
+    const rpm = today.map((n, i) => i === 16 ? s.rpm : n / 60);
+    const chart = { slots: p.slots, cls: 'sp-metric__chart' };
+    const success = pct(p.requests - sum(p.failed), p.requests, 2);
+    const amounts = distribute(p.cents, p.values);
+    return `<section class="sp-metrics sp-metrics--lg sp-metrics--first-wide" aria-label="号池概况">
+      <div class="sp-metric">
+        <div class="sp-metric__head"><span class="sp-metric__label">实时在途并发 / 容量</span>
+          <span class="sp-tag sp-tag--${SP.level(load)} num">负载 ${load}%</span></div>
+        <div class="sp-metric__value">${s.active}<small>/ ${s.cap}</small></div>${gauge}
+      </div>
+      <div class="sp-metric" title="今日按小时统计的每分钟请求数，当前吞吐 1,284 RPM、2,310,000 TPM">
+        <span class="sp-metric__label">实时吞吐</span>
+        <div class="sp-metric__value">${int(s.rpm)}<small>RPM</small></div>
+        <span class="sp-metric__sub"><b>2.3M</b> TPM，每号 <b>${(s.rpm / s.online).toFixed(1)}</b> RPM</span>
+        ${SP.svg.spark(rpm, { ...chart, slots: 24, fill: true })}
+      </div>
+      <div class="sp-metric" title="${p.label}请求 ${int(p.requests)} 次，${p.grain}累计">
+        <span class="sp-metric__label">${p.label}请求</span>
+        <div class="sp-metric__value">${p.daily ? compact(p.requests) : int(p.requests)}</div>
+        <span class="sp-metric__sub">成功率 <b>${success}</b></span>
+        ${SP.svg.spark(cumulative(p.values), chart)}
+      </div>
+      <div class="sp-metric" title="${p.label}消耗 ${money(p.cents)}，${p.grain}累计">
+        <span class="sp-metric__label">${p.label}消耗</span>
+        <div class="sp-metric__value">${money(p.cents)}</div>
+        <span class="sp-metric__sub">累计 <b>${money(4890612 - (p.now === '16:12' ? 184237 - p.cents : 0))}</b></span>
+        ${SP.svg.spark(cumulative(amounts), { ...chart, c: 'accent-2', fill: true })}
+      </div>
+      <div class="sp-metric" title="${detail}">
+        <span class="sp-metric__label">可调度账号</span>
+        <div class="sp-metric__value">${s.online}<small>/ 352</small></div>
+        ${stack(accounts, detail)}
+        <div class="sp-metric__sub pg-accounts"><span>冷却中 <b>${s.cooling}</b></span><span>已暂停 <b>${s.paused}</b></span><span>已封禁 <b class="sp-text-bad">${s.banned}</b></span></div>
+      </div>
+    </section>`;
+  }
+
+  function mix(g) {
+    const items = g.costs.map((value, i) => {
+      const name = models[i][0], share = pct(value, sum(g.costs), 1);
+      return { value, name, color: 'm' + (i + 1), share, title: `${name} ${share} · ${money(value)}` };
+    }).filter(m => m.value).sort((a, b) => b.value - a.value);
+    return `<div class="sp-mix">${stack(items, items.map(m => m.title).join('，'))}
+      <div class="sp-mix__legend">${items.slice(0, 4).map(m => `
+        <span class="sp-cell-inline" title="${m.title}"><i class="sp-sw sp-c-${m.color}"></i>
+          <span class="mono sp-truncate">${m.name}</span><span class="num">${pct(m.value, sum(g.costs))}</span>
+        </span>`).join('')}</div></div>`;
+  }
+
+  function groupTable(s, p) {
+    const label = s.pool.label;
+    const meta = p.daily ? '号池不支持' + p.label + '，分组与排行显示今日数据' : '3 个分组，按' + label + '消耗排序';
+    return `<section class="sp-panel">
+      <div class="sp-panel__head"><h2 class="sp-panel__title">授权分组</h2><span class="sp-panel__meta">${meta}</span></div>
+      <div class="sp-table-wrap sp-table-wrap--scroll">
+        <table class="sp-table sp-table--comfy" aria-label="授权分组">
+          <!-- 基准内容宽 1160px。窄屏保留数字列最小宽度，宽屏按基准比例共同扩展。 -->
+          <colgroup>${[138,96,192,84,84,102,104].map(w => `<col style="width:max(${w}px, 100cqi * ${w} / 1160)">`).join('')}<col></colgroup>
+          <thead><tr>
+            <th>分组</th><th class="is-num">在线 / 冷却中</th><th>实时在途 / 容量</th>
+            <th class="is-num">实时 RPM</th><th class="is-num" title="实时 RPM 除以在线账号数">每号 RPM</th>
+            <th class="is-num">${label}请求</th><th class="is-num">${label}消耗</th><th>模型分布（按消耗）</th>
+          </tr></thead>
+          <tbody>${s.rows.map(g => {
+            const load = Math.round(g.active / g.cap * 100), level = SP.level(load);
+            return `<tr>
+              <td title="${g.name}"><span class="sp-cell-inline pg-group"><i class="sp-sw sp-c-${g.color}"></i><span class="sp-truncate">${g.name}</span></span></td>
+              <td class="is-num">${g.online} <span class="sp-text-muted">/ ${g.cooling}</span></td>
+              <td><div class="sp-load"><span class="sp-load__val">${g.active} <small>/ ${g.cap}</small></span>
+                <span class="sp-bar sp-bar--md"><i class="sp-c-${level}" style="width:${load}%"></i></span>
+                <span class="sp-tag sp-tag--${level} num">${load}%</span></div></td>
+              <td class="is-num is-strong">${g.rpm.toFixed(1)}</td>
+              <td class="is-num">${(g.rpm / g.online).toFixed(1)}</td>
+              <td class="is-num">${int(g.requests)}</td>
+              <td class="is-num is-strong">${money(sum(g.costs))}</td>
+              <td>${mix(g)}</td>
+            </tr>`;
+          }).join('')}</tbody>
+        </table>
+      </div>
+    </section>`;
+  }
+
+  function ranking(s, p) {
+    const requests = distribute(s.pool.requests, models.map(m => m[1]));
+    return `<section class="sp-panel pg-rank-panel">
+      <div class="sp-panel__head"><h2 class="sp-panel__title">模型请求排行</h2>
+        <span class="sp-panel__meta">${p.daily ? '仅统计今日' : s.pool.label}，按请求数</span></div>
+      <div class="sp-panel__body"><div class="sp-rank pg-ranking">${models.map(([name], i) => {
+        const amount = money(sum(s.rows.map(g => g.costs[i])));
+        return `<div class="sp-rank__row" title="${name} · ${int(requests[i])} 次 · ${amount}">
+          <span class="sp-rank__name mono">${name}</span>
+          <span class="sp-rank__track"><i class="sp-c-m${i + 1}" style="width:${pct(requests[i], requests[0], 2)}"></i></span>
+          <span class="sp-rank__val"><b>${int(requests[i])}</b> ${amount}</span>
+        </div>`;
+      }).join('')}</div></div>
+    </section>`;
+  }
+
+  // 保留 B 稿 640 × 250 的双轴、柱宽、峰值及未结束时段的虚线。
+  const left = 44, plotWidth = 560;
+  function trend(p) {
+    const [max, maxFailed] = p.axes;
+    const slot = plotWidth / p.slots, barWidth = Math.min(28, slot * .62);
+    const x = i => left + (i + .5) * slot;
+    const y = (v, limit) => 222 - v / limit * 210;
+    const tick = n => n >= 1000 ? compact(n).replace('.0K', 'K') : n;
+    let svg = '';
+    for (let i = 0; i <= 4; i++) {
+      const top = y(i, 4);
+      svg += `<line x1="44" x2="604" y1="${top}" y2="${top}" stroke="var(--sp-line)" stroke-dasharray="${i ? '3 4' : 'none'}"/>
+        <text x="36" y="${top + 4}" text-anchor="end">${tick(max * i / 4)}</text>
+        <text x="612" y="${top + 4}">${maxFailed * i / 4}</text>`;
+    }
+    const last = p.values.length - 1;
+    const step = Math.ceil(p.slots / 8);
+    p.labels.forEach((label, i) => {
+      const top = i > last ? 220 : y(p.values[i], max);
+      const partial = i === last && (p.key === 'today' || p.daily);
+      svg += `<rect x="${x(i) - barWidth / 2}" y="${top}" width="${barWidth}" height="${222 - top}" rx="1"
+        fill="var(--sp-${i > last ? 'line' : 'accent'})" fill-opacity="${partial ? .45 : 1}"/>`;
+      if (i % step === 0) svg += `<text x="${x(i)}" y="242" text-anchor="middle">${label}</text>`;
+    });
+    const peak = Math.max(...p.failed), peakX = x(p.failed.indexOf(peak)), peakY = y(peak, maxFailed);
+    const points = p.failed.map((v, i) => x(i) + ',' + y(v, maxFailed)).join(' ');
+    svg += `<polyline points="${points}" fill="none" stroke="var(--sp-bad)" stroke-width="1.75" stroke-linejoin="round"/>
+      <circle cx="${peakX}" cy="${peakY}" r="3.5" fill="var(--sp-bad)"/>
+      <text class="pg-peak" x="${Math.min(573, Math.max(78, peakX))}" y="${peakY - 9}" text-anchor="middle">${int(peak)} 失败</text>`;
+    if (p.key === 'today') {
+      const nowX = x(last) + slot * .35;
+      svg += `<line x1="${nowX}" x2="${nowX}" y1="12" y2="222" stroke="var(--sp-muted)" stroke-dasharray="2 3"/>
+        <text x="${nowX + 4}" y="22">${p.now}</text>`;
+    }
+    return `<section class="sp-panel">
+      <div class="sp-panel__head"><h2 class="sp-panel__title">请求与失败趋势</h2>
+        <div class="sp-legend">
+          <span><i class="sp-sw sp-c-accent"></i>请求数</span><span><i class="sp-legend__line sp-c-bad"></i>失败数</span>
+          <span>${p.label}，${p.grain}，北京时间</span>
+        </div>
+      </div>
+      <div class="sp-panel__body"><div class="pg-chart">
+        <svg class="num" viewBox="0 0 640 250" role="img" aria-label="${p.label}请求与失败趋势，${p.grain}，最高失败数 ${int(peak)}">
+          <rect class="pg-pointer" y="12" width="${slot}" height="210" visibility="hidden"/>${svg}
+        </svg>
+        <div class="sp-tooltip pg-chart-tip" role="tooltip" hidden></div>
+      </div></div>
+    </section>`;
+  }
+
+  function enableTooltip(p, pinned) {
+    const chart = $('.pg-chart'), tip = $('.pg-chart-tip'), pointer = $('.pg-pointer');
+    const slot = plotWidth / p.slots;
+    function show(i) {
+      const visible = i >= 0 && i < p.values.length;
+      tip.hidden = !visible;
+      pointer.setAttribute('visibility', visible ? 'visible' : 'hidden');
+      if (!visible) return;
+      pointer.setAttribute('x', left + i * slot);
+      const x = (left + (i + .5) * slot) / 640 * 100;
+      tip.style.left = x < 60 ? `calc(${x}% + 16px)` : `calc(${x}% - 198px)`;
+      const n = p.values[i];
+      tip.innerHTML = `<strong>${p.labels[i]}（北京时间）</strong>
+        <div class="sp-row"><i class="sp-sw sp-c-accent"></i>请求数<b class="num">${int(n)}</b></div>
+        <div class="sp-row"><i class="sp-legend__line sp-c-bad"></i>失败数<b class="num">${int(p.failed[i])}</b></div>
+        <div class="sp-row">输入 Token<b class="num">${int(n * 1280)}</b></div>
+        <div class="sp-row">缓存读 Token<b class="num">${int(n * 810)}</b></div>`;
+    }
+    const reset = () => show(pinned ? p.failed.indexOf(Math.max(...p.failed)) : -1);
+    chart.onpointermove = event => {
+      const r = chart.getBoundingClientRect();
+      show(Math.floor(((event.clientX - r.left) / r.width * 640 - left) / slot));
+    };
+    chart.onpointerleave = reset;
+    reset();
+  }
+
+  function skeleton() {
+    const repeat = (n, html) => html.repeat(n);
+    return `<div class="sp-metrics sp-metrics--lg sp-metrics--first-wide">
+      ${repeat(5, '<div class="sp-metric"><div class="sp-skel-stack pg-skeleton"><span class="sp-skel sp-skel--title"></span><span class="sp-skel sp-skel--value-lg"></span><span class="sp-skel sp-skel--text"></span><span class="sp-skel sp-skel--value"></span></div></div>')}
+      </div><div class="sp-panel"><div class="sp-panel__head"><span class="sp-skel sp-skel--title"></span></div>
+      ${repeat(4, '<div class="pg-skeleton-table">' + repeat(8, '<span class="sp-skel sp-skel--text"></span>') + '</div>')}</div>
+      <div class="sp-grid-7-5 pg-charts">${repeat(2, '<div class="sp-panel"><div class="sp-panel__head"><span class="sp-skel sp-skel--title"></span></div><div class="sp-panel__body sp-skel-stack"><span class="sp-skel sp-skel--block"></span><span class="sp-skel sp-skel--block"></span></div></div>')}</div>`;
+  }
+
+  let selected = 'today', lastState;
+  const selector = $('.sp-seg');
+  selector.innerHTML = Object.entries(windows).map(([key, w]) =>
+    `<button type="button" data-value="${key}" aria-pressed="false">${w.label}</button>`).join('');
+
+  function render({ state, role }) {
+    const offline = state === 'offline', loading = state === 'loading', empty = state === 'empty';
+    if (lastState !== state) selected = state === 'week' ? '7d' : 'today';
+    lastState = state;
+    SP.shell.set({
+      badge: { accounts: loading || empty || state === 'clean' ? 0 : 11 },
+      conn: offline ? { upstream: false } : 'ok',
+    });
+    $('#perspective').textContent = role === 'admin' ? '管理员全局视角' : '供应商账号视角';
+    $('.sp-updated').textContent = loading ? '正在加载…' : offline ? '16:12 更新' : '16:42 更新';
+    $('#refresh').disabled = offline || loading;
+    for (const button of selector.children) {
+      button.disabled = offline || loading || empty;
+      const active = button.dataset.value === selected;
+      button.classList.toggle('is-active', active);
+      button.setAttribute('aria-pressed', active);
+    }
+    $('#notice').innerHTML = notice(state);
+    $('#notice').hidden = !$('#notice').firstElementChild;
+    const data = $('#data');
+    data.classList.toggle('sp-stale', offline);
+    data.setAttribute('aria-busy', loading);
+    if (loading || empty) {
+      data.innerHTML = loading ? skeleton() : $('#empty').innerHTML;
+      return;
+    }
+    const p = period(selected, offline), s = snapshot(state, p);
+    data.innerHTML = metrics(s, p) + groupTable(s, p) +
+      `<div class="sp-grid-7-5 pg-charts">${trend(p)}${ranking(s, p)}</div>`;
+    enableTooltip(p, state === 'hover');
+  }
+
+  selector.addEventListener('sp:change', event => {
+    selected = event.detail.value;
+    const ctx = SP.getReview();
+    if (ctx.state === 'week' && selected !== '7d') {
+      lastState = 'default';
+      SP.setReview({ state: 'default' });
+    } else if (ctx.state === 'default' && selected === '7d') {
+      SP.setReview({ state: 'week' });
+    } else {
+      render(ctx);
+    }
+  });
+  $('#refresh').addEventListener('click', () => SP.toast('success', '已刷新，数据更新至 16:42'));
+  document.addEventListener('click', event => {
+    if (event.target.closest('[data-rv="state"] button')) lastState = null;
+    if (event.target.closest('#retry, [data-sp-reconnect]') && SP.getReview().state === 'offline') {
+      event.stopPropagation();
+      SP.setReview({ state: 'default' });
+      SP.toast('success', '上游网关已重新连接，数据更新至 16:42');
+    }
+  }, true);
+
+  SP.review({
+    roles: SP.poolRoles,
+    title: '数据大屏',
+    states: [
+      ['default', '默认'], ['clean', '无异常'], ['high', '高负载'], ['week', '近 7 天'],
+      ['loading', '加载中'], ['offline', '上游离线'], ['empty', '空号池'], ['hover', '趋势图悬停'],
+    ],
+    onChange: render,
+  });
+</script>
+</body>
+</html>
