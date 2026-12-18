@@ -9,14 +9,22 @@ const BasicLayout = () => import('#/layouts/basic.vue');
 const AuthPageLayout = () => import('#/layouts/auth.vue');
 /** 全局404页面 */
 const fallbackNotFoundRoute: RouteRecordRaw = {
-  component: () => import('#/views/_core/fallback/not-found.vue'),
+  // 仍在 coreRoutes 之外，由现有守卫校验会话后显示带壳的 404。
+  component: BasicLayout,
+  children: [
+    {
+      component: () => import('#/views/_core/fallback/not-found.vue'),
+      meta: { hideInMenu: true, hideInTab: true, title: '页面不存在' },
+      name: 'FallbackNotFound',
+      path: '',
+    },
+  ],
   meta: {
     hideInBreadcrumb: true,
     hideInMenu: true,
     hideInTab: true,
     title: '404',
   },
-  name: 'FallbackNotFound',
   path: '/:path(.*)*',
 };
 

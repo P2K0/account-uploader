@@ -22,6 +22,14 @@ async function generateAccess(options: GenerateMenuAndRoutesOptions) {
     IFrameView,
   };
 
+  // Vben 会把本次授权路由追加到根布局。切换身份时先移除上次的业务子项，
+  // 让未再次授权的路径落入带壳 404，保留根布局和非业务路由。
+  const root = options.router.getRoutes().find((route) => route.name === 'Root');
+  if (root) {
+    const dynamicNames = new Set(options.routes.map((route) => route.name));
+    root.children = root.children.filter((child) => !child.name || !dynamicNames.has(child.name));
+  }
+
   return await generateAccessible(preferences.app.accessMode, {
     ...options,
     fetchMenuListAsync: async () => {
