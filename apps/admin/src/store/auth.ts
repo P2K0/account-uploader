@@ -34,7 +34,9 @@ export const useAuthStore = defineStore('auth', () => {
       });
       const userInfo: UserInfo = {
         avatar: res.user.avatar || preferences.app.defaultAvatar,
+        canManageVendors: res.user.canManageVendors,
         desc: res.user.desc,
+        vendorLevel: res.user.vendorLevel,
         homePath: preferences.app.defaultHomePath,
         realName: res.user.realName,
         roles: res.user.roles,
@@ -84,7 +86,9 @@ export const useAuthStore = defineStore('auth', () => {
     const user = await authApi.getMe();
     const userInfo: UserInfo = {
       avatar: user.avatar || preferences.app.defaultAvatar,
+      canManageVendors: user.canManageVendors,
       desc: user.desc,
+      vendorLevel: user.vendorLevel,
       homePath: preferences.app.defaultHomePath,
       realName: user.realName,
       roles: user.roles,
