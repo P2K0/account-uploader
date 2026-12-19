@@ -1,7 +1,7 @@
 <script lang="ts" setup>
 import type { Action, Choice } from '#/components/starpivot/types';
 
-import { computed, reactive, ref, watch } from 'vue';
+import { computed, nextTick, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
 import { Page } from '@vben/common-ui';
@@ -142,6 +142,8 @@ const filter = reactive({ q: '', account_type: '', group: '' });
 const search = ref('');
 const groupInput = ref('');
 const groups = ref<string[]>([]);
+const groupError = ref('');
+const groupLoading = ref(false);
 const page = ref(1);
 const limit = ref(20);
 const total = ref(0);
@@ -163,6 +165,7 @@ const batch = ref(false);
 const proxyId = ref('');
 const proxySelect = ref<InstanceType<typeof ElSelect>>();
 const proxyLoading = ref(false);
+const proxyError = ref('');
 const proxies = ref(new Map<string, Row>());
 const notes = new Map<string, string>();
 const appealNote = ref('');
@@ -258,7 +261,28 @@ function proxyText(row: Row) {
   return [node.name, node.address].filter(Boolean).join(' · ');
 }
 
-let generation = 0;
+// 同因故障由主列表优先报告。打开换代理时，代理提示随控件移入弹窗。
+const auxiliaryErrors = computed(() => {
+  if (archived.value) return [];
+  const reasons = new Set([groupError.value, proxyError.value]);
+  reasons.delete('');
+  if (dialog.value === 'proxy') reasons.delete(proxyError.value);
+  return [...reasons].map((reason) => {
+    const group = reason === groupError.value;
+    const proxy = reason === proxyError.value;
+    const controls = [group && '分组筛选', proxy && '代理选择'].filter(Boolean).join('、');
+    return { reason, group, proxy, controls };
+  });
+});
+const listError = computed(() => {
+  const shared = auxiliaryErrors.value.find((item) => item.reason === error.value);
+  return shared ? `账号列表、${shared.controls}加载失败。${error.value}` : error.value;
+});
+const separateErrors = computed(() =>
+  auxiliaryErrors.value.filter((item) => item.reason !== error.value),
+);
+
+let groupVersion = 0;
 let listVersion = 0;
 let countVersion = 0;
 let proxyVersion = 0;
@@ -268,7 +292,7 @@ async function loadProxies() {
   const nodes = new Map<string, Row>();
   try {
     for (let n = 1; ; n++) {
-      const result = await uploaderApi.listProxies({ page: n, limit: 100 });
+      const result = await uploaderApi.listProxies({ page: n, limit: 100 }, { silentError: true });
       if (version !== proxyVersion) return;
       const list: Row[] = Array.isArray(result) ? result : (result.items ?? []);
       const previous = nodes.size;
@@ -289,23 +313,35 @@ async function loadProxies() {
       if (nodes.size === previous || !(nodes.size < result.total)) break;
     }
     proxies.value = nodes;
-  } catch {
-    if (version === proxyVersion) proxies.value.clear();
+    proxyError.value = '';
+  } catch (cause) {
+    if (version === proxyVersion) proxyError.value = formatLoadError(cause);
   } finally {
     if (version === proxyVersion) proxyLoading.value = false;
   }
 }
-async function loadGroups(version: number) {
+async function retryProxySelection() {
+  await loadProxies();
+  await nextTick();
+  if (active.value && dialog.value === 'proxy' && !proxyError.value) proxySelect.value?.focus();
+}
+async function loadGroups() {
+  const version = ++groupVersion;
+  groupLoading.value = true;
   try {
-    const data = await uploaderApi.getOptions();
+    const data = await uploaderApi.getOptions({ silentError: true });
+    if (version !== groupVersion) return;
     const names = (list: unknown): string[] =>
       Array.isArray(list)
         ? list.filter((g): g is string => typeof g === 'string' && !!g.trim() && safe(g) === g)
         : [];
     const scoped = names(data.groups_by_provider?.[provider]);
-    if (version === generation) groups.value = scoped.length ? scoped : names(data.groups);
-  } catch {
-    if (version === generation) groups.value = [];
+    groups.value = scoped.length ? scoped : names(data.groups);
+    groupError.value = '';
+  } catch (cause) {
+    if (version === groupVersion) groupError.value = formatLoadError(cause);
+  } finally {
+    if (version === groupVersion) groupLoading.value = false;
   }
 }
 async function loadCounts() {
@@ -371,29 +407,28 @@ async function loadList(reset = true) {
     updatedAt.value = new Date();
   } catch (e) {
     if (version === listVersion)
-      error.value = formatLoadError(e, '账号列表读取失败');
+      error.value = formatLoadError(e);
   } finally {
     if (version === listVersion) loading.value = false;
   }
 }
 function refreshPage(reset = false) {
   if (!scope.value || !active.value) return;
-  const version = ++generation;
   return Promise.all([
     loadList(reset),
     loadCounts(),
-    loadGroups(version),
+    loadGroups(),
     loadProxies(),
     badge.refresh(),
   ]);
 }
 function stop() {
   active.value = false;
-  generation++;
+  groupVersion++;
   listVersion++;
   countVersion++;
   proxyVersion++;
-  loading.value = proxyLoading.value = false;
+  loading.value = proxyLoading.value = groupLoading.value = false;
   clearSelection();
 }
 usePageRefresh(async () => {
@@ -411,6 +446,7 @@ watch(
     counts.value = {};
     items.value = [];
     groups.value = [];
+    groupError.value = proxyError.value = '';
     targets.value = [];
     proxies.value.clear();
     notes.clear();
@@ -824,7 +860,7 @@ function command(key: string, row?: Row) {
   dialogTrigger = trigger;
   if (key === 'proxy') {
     proxyId.value = '';
-    if (!proxyLoading.value) void loadProxies();
+    if (!proxyLoading.value && !proxyError.value) void loadProxies();
   } else if (key === 'appeal' && row) {
     marked.value = isAppealed(row.id);
     appealNote.value = notes.get(String(row.id)) ?? '';
@@ -1105,9 +1141,25 @@ async function execute(key: string) {
           </template>
         </SpFilterBar>
         <SpNotice
+          v-for="issue in separateErrors"
+          :key="issue.reason"
+          tone="warn"
+          :title="`${issue.controls}加载失败。${issue.reason}`"
+          :closable="false"
+        >
+          <template #actions>
+            <ElButton v-if="issue.group" link type="primary" :loading="groupLoading" @click="loadGroups">
+              重试分组筛选
+            </ElButton>
+            <ElButton v-if="issue.proxy" link type="primary" :loading="proxyLoading" @click="loadProxies">
+              重试代理选择
+            </ElButton>
+          </template>
+        </SpNotice>
+        <SpNotice
           v-if="error && items.length"
           tone="warn"
-          :title="error"
+          :title="listError"
           retryable
           :closable="false"
           @retry="refreshPage()"
@@ -1323,7 +1375,7 @@ async function execute(key: string) {
                   <ElSkeletonItem v-for="j in 6" :key="j" variant="text" />
                 </div>
               </div>
-              <SpState v-else-if="error" mode="error" :detail="error" @retry="refreshPage()" />
+              <SpState v-else-if="error" mode="error" :detail="listError" @retry="refreshPage()" />
               <SpState
                 v-else
                 mode="empty"
@@ -1540,6 +1592,18 @@ async function execute(key: string) {
             <p>当前代理 {{ proxyText(target) }}</p>
           </template>
           <label>选择代理</label>
+          <SpNotice
+            v-if="proxyError"
+            tone="warn"
+            :title="proxyError === error ? '代理选择加载失败，请重试。' : `代理选择加载失败。${proxyError}`"
+            :closable="false"
+          >
+            <template #actions>
+              <ElButton link type="primary" :loading="proxyLoading" @click="retryProxySelection">
+                重试代理选择
+              </ElButton>
+            </template>
+          </SpNotice>
           <ElSelect
             ref="proxySelect"
             v-model="proxyId"
@@ -1548,7 +1612,7 @@ async function execute(key: string) {
             aria-label="选择代理"
             placeholder="搜索节点名称或地址"
             :loading="proxyLoading"
-            :disabled="saving"
+            :disabled="saving || !!proxyError"
           >
             <ElOption
               v-for="node in proxies.values()"
@@ -1570,6 +1634,7 @@ async function execute(key: string) {
             :disabled="
               busy ||
               proxyLoading ||
+              !!proxyError ||
               !proxies.has(proxyId) ||
               (!batch && proxyId === String(target?.proxy_pool_id ?? target?.proxy_id))
             "
