@@ -1545,8 +1545,32 @@ button.sp-metric:focus-visible {
   justify-content: flex-end;
   gap: 6px;
 }
-.sp-row-actions .sp-pop {
+/* ElDropdown 的浮层传送到 body，不在行按钮的子树内。 */
+.sp-menu--row .el-dropdown-menu {
   min-width: 168px;
+  padding: 4px;
+}
+.sp-menu--row .el-dropdown-menu__item {
+  min-height: 32px;
+  padding: 6px 10px;
+  gap: 8px;
+  border-radius: var(--sp-r-ctl);
+}
+.sp-menu--row .sp-ic {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.75;
+  fill: none;
+}
+.sp-menu--row .el-dropdown-menu__item.is-danger:not(.is-disabled) {
+  color: var(--sp-bad-text);
+}
+.sp-menu--row .is-danger:not(.is-disabled):is(:hover, :focus) {
+  background: var(--sp-bad-soft);
 }
 .sp-batchbar-dock {
   position: sticky;
@@ -2853,6 +2877,24 @@ body:has(.sp-topbar__right) > .el-message {
 body:has(.sp-side) > .el-message {
   margin-left: calc(var(--sp-side-w) / 2);
   max-width: min(520px, calc(100vw - var(--sp-side-w) - 24px));
+}
+/* 打开连接、刷新或用户菜单时，为右侧浮层让出空间，保留消息自身的堆叠偏移。 */
+body:has(.sp-topbar__right[data-connection-open='true'], .sp-topbar__right [aria-expanded='true'], .sp-user [aria-expanded='true'])
+  > .el-message {
+  left: 16px;
+  margin-left: 0;
+  transform: none;
+  max-width: min(440px, 30vw);
+  overflow-wrap: anywhere;
+}
+@media (max-width: 1100px) {
+  body:has(.sp-topbar__right[data-connection-open='true'], .sp-topbar__right [aria-expanded='true'], .sp-user [aria-expanded='true'])
+    > .el-message {
+    margin-top: min(480px, 70vh);
+    max-width: calc(100vw - 32px);
+    /* 短屏上浮层可能占满可视区，优先保留操作入口。 */
+    z-index: 799 !important;
+  }
 }
 .el-message--success {
   --el-message-bg-color: var(--sp-ok-wash);

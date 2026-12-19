@@ -277,7 +277,7 @@ onUnmounted(() => {
       </div>
     </template>
     <template #header-right-99>
-      <div class="sp-topbar__right">
+      <div class="sp-topbar__right" :data-connection-open="visible">
         <SpConnection
           v-model:visible="visible"
           :entries="entries"
