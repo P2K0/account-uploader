@@ -236,6 +236,8 @@ if (identity.value && users.userInfo) {
 }
 const accounts = ref<Row[]>([]);
 const total = ref<number>();
+// 页头时间可能来自其他页签，账号快照只以当前列表成功返回为准。
+const accountSnapshotAt = ref('');
 // 断线只筛选已经读到的这一页，不把结果数当成全局总数。
 const visibleAccounts = computed(() => {
   if (!offline.value) return accounts.value;
@@ -370,8 +372,15 @@ async function loadPage(scope: 'all' | 'list' | 'tab' = 'tab', withOptions = fal
     tasks.push(
       list.then((data) => {
         if (request !== pageRequest) return;
-        accounts.value = data.items ?? [];
+        if (!Array.isArray(data.items)) throw new TypeError('账号列表数据缺失');
+        accounts.value = data.items;
         total.value = Number(data.total ?? accounts.value.length);
+        accountSnapshotAt.value = new Date().toLocaleTimeString('zh-CN', {
+          hour: '2-digit',
+          minute: '2-digit',
+          hour12: false,
+          timeZone: 'Asia/Shanghai',
+        });
       }),
     );
     if (scope !== 'list') {
@@ -560,6 +569,7 @@ watch(identity, () => {
   dashboard.value = {};
   samples.value = [];
   total.value = updated.value = undefined;
+  accountSnapshotAt.value = '';
   rtUrl.value = rtResult.value = '';
   invalidAccount.value = stale.value = false;
   active.value = wasActive;
@@ -1106,7 +1116,9 @@ function submitDelivery() {
             <template #right>
               <span>
                 <ElSkeletonItem v-if="skeleton" style="width: 62px" />
-                <template v-else-if="offline">本页快照 · {{ visibleAccounts.length }} 条</template>
+                <template v-else-if="offline && accountSnapshotAt">
+                  本页快照 · {{ visibleAccounts.length }} 条 · {{ accountSnapshotAt }} 采样
+                </template>
               </span>
             </template>
           </SpFilterBar>
@@ -1152,10 +1164,14 @@ function submitDelivery() {
               </template>
             </ElTableColumn>
             <template #empty>
-              <SpState mode="empty" title="暂无匹配账号" compact />
+              <SpState
+                mode="empty"
+                :title="accountSnapshotAt ? '暂无匹配账号' : '暂无可用快照'"
+                compact
+              />
             </template>
           </ElTable>
-          <template #footer>
+          <template v-if="skeleton || accountSnapshotAt" #footer>
             <ElSkeletonItem v-if="skeleton" style="width: 240px" />
             <ElPagination
               :disabled="offline"
