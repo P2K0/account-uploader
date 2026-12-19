@@ -547,6 +547,37 @@ test('UpstreamService 透传 start_date/end_date 并在无自定义日期时回�
   assert.ok(requestedPaths.some((p) => p.includes('/vendor/vendors/usage-summary?start_date=2026-12-05&end_date=2026-12-12')));
 });
 
+test('开发免登录默认匹配全局上游角色和供应商权限，并允许显式覆盖', (t) => {
+  const previousRole = process.env.DEV_BYPASS_ROLE;
+  t.after(() => {
+    if (previousRole === undefined) delete process.env.DEV_BYPASS_ROLE;
+    else process.env.DEV_BYPASS_ROLE = previousRole;
+  });
+  delete process.env.DEV_BYPASS_ROLE;
+
+  const logger = createSilentLogger();
+  const upstream = new UpstreamService(logger);
+  const auth = new AuthService(upstream, logger);
+  upstream.meta = null;
+  assert.equal(auth.getDevBypassSession().role, 'admin');
+
+  for (const vendorLevel of ['standard', 'agent', 'manager']) {
+    upstream.meta = { role: 'vendor', vendor: { level: vendorLevel } };
+    const user = auth.toPublicUser(auth.getDevBypassSession());
+    assert.deepEqual(user.roles, ['vendor', `vendor:${vendorLevel}`]);
+    assert.equal(user.canManageVendors, vendorLevel !== 'standard');
+  }
+
+  process.env.DEV_BYPASS_ROLE = 'admin';
+  assert.equal(auth.getDevBypassSession().role, 'admin');
+  process.env.DEV_BYPASS_ROLE = 'vendor:standard';
+  assert.equal(auth.getDevBypassSession().vendorLevel, 'standard');
+
+  delete process.env.DEV_BYPASS_ROLE;
+  upstream.meta = { role: 'admin' };
+  assert.equal(auth.getDevBypassSession().role, 'admin');
+});
+
 test('UpstreamService 在 dev-bypass 会话下回退全局上游会话，不抛出 401', async () => {
   const upstream = new UpstreamService(createSilentLogger());
   upstream.cookies.set('sid', 'global-sid');

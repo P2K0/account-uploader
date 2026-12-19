@@ -49,24 +49,24 @@ export class AuthService {
   }
 
   /**
-   * 返回开发模式免登录用的默认会话（可通过 DEV_BYPASS_ROLE 切换 admin / vendor:* 视角）
+   * 开发免登录默认沿用全局上游账号角色，可通过 DEV_BYPASS_ROLE 覆盖。
    */
   getDevBypassSession(): AuthSession {
-    const rawRole = (process.env.DEV_BYPASS_ROLE || 'admin').trim().toLowerCase();
-    const isVendor = rawRole === 'vendor' || rawRole.startsWith('vendor:');
-    const vendorLevel = isVendor
-      ? rawRole.includes(':')
-        ? rawRole.split(':')[1] || 'standard'
-        : 'standard'
-      : null;
+    const overrideRole = process.env.DEV_BYPASS_ROLE?.trim().toLowerCase();
+    const isVendorOverride = overrideRole === 'vendor' || overrideRole?.startsWith('vendor:');
+    const upstreamRole = this.upstream.getConfiguredAccountRole();
+    const role = overrideRole ? (isVendorOverride ? 'vendor' : 'admin') : upstreamRole.role;
+    const vendorLevel = overrideRole
+      ? isVendorOverride ? overrideRole.split(':')[1] || 'standard' : null
+      : upstreamRole.vendorLevel;
 
     const session: AuthSession = {
       ...this.devBypassSession,
-      username: isVendor ? `dev-vendor-${vendorLevel}` : 'dev-admin',
-      role: isVendor ? 'vendor' : 'admin',
+      username: role === 'vendor' ? `dev-vendor-${vendorLevel || 'standard'}` : 'dev-admin',
+      role,
       vendorLevel,
       canManageVendors:
-        !isVendor || vendorLevel === 'agent' || vendorLevel === 'manager',
+        role === 'admin' || vendorLevel === 'agent' || vendorLevel === 'manager',
       lastActiveAt: Date.now(),
     };
     return session;

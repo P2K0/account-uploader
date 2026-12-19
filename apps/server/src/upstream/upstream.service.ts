@@ -99,6 +99,18 @@ export class UpstreamService implements OnModuleInit, OnModuleDestroy {
     return this.activeSession()?.meta ?? this.meta;
   }
 
+  getConfiguredAccountRole() {
+    return this.getAccountRole(this.meta);
+  }
+
+  private getAccountRole(meta: Record<string, any> | null) {
+    const role: 'admin' | 'vendor' = meta?.role === 'vendor' ? 'vendor' : 'admin';
+    const vendorLevel: string | null = role === 'vendor' ? meta?.vendor?.level || null : null;
+    const canManageVendors =
+      role === 'admin' || vendorLevel === 'agent' || vendorLevel === 'manager';
+    return { role, vendorLevel, canManageVendors };
+  }
+
   isConfigured(): boolean {
     return Boolean(this.baseUrl && this.username && this.password);
   }
@@ -346,17 +358,10 @@ export class UpstreamService implements OnModuleInit, OnModuleDestroy {
     }
 
     const meta = me.data || { role: 'admin' };
-    const role: 'admin' | 'vendor' = meta?.role === 'vendor' ? 'vendor' : 'admin';
-    const vendorLevel: string | null = role === 'vendor' ? meta?.vendor?.level || null : null;
-    const canManageVendors =
-      role === 'admin' || vendorLevel === 'agent' || vendorLevel === 'manager';
-
     return {
       meta,
       cookies,
-      role,
-      vendorLevel,
-      canManageVendors,
+      ...this.getAccountRole(meta),
     };
   }
 
