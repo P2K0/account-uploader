@@ -1,12 +1,13 @@
 import { defineOverridesPreferences, preferences, updatePreferences } from '@vben/preferences';
 
-export const DEFAULT_AVATAR = '/avatar.png';
-export const APP_LOGO = '/logo.svg';
+export const DEFAULT_AVATAR = `${import.meta.env.BASE_URL}avatar.png`;
+export const APP_LOGO = `${import.meta.env.BASE_URL}logo.svg`;
 
 export function normalizeAvatarUrl(avatar?: null | string): string {
   const value = typeof avatar === 'string' ? avatar.trim() : '';
   if (
     !value ||
+    value === '/avatar.png' ||
     value === '/avatar.svg' ||
     value.startsWith('svg:') ||
     /^https?:\/\//i.test(value)
