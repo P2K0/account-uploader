@@ -335,6 +335,8 @@ async function loadList(reset = true) {
   const version = ++listVersion;
   clearSelection();
   if (reset) {
+    // 新筛选没有可沿用的快照，不显示上一组条件的成功时间。
+    updatedAt.value = null;
     items.value = [];
     summary.value = {};
     total.value = 0;
@@ -345,14 +347,14 @@ async function loadList(reset = true) {
   loading.value = true;
   try {
     const params = { page: page.value, limit: limit.value };
+    // 由列表内的错误态或快照提示提供重试入口。
+    const options = { silentError: true };
     const result = archived.value
-      ? await uploaderApi.listArchivedAccounts(params)
-      : await uploaderApi.listAccounts({
-          ...params,
-          ...filter,
-          provider,
-          status: status.value,
-        });
+      ? await uploaderApi.listArchivedAccounts(params, options)
+      : await uploaderApi.listAccounts(
+          { ...params, ...filter, provider, status: status.value },
+          options,
+        );
     if (version !== listVersion) return;
     if (!Array.isArray(result?.items) || !Number.isSafeInteger(result.total) || result.total < 0)
       throw new Error('账号列表响应不完整');
@@ -501,7 +503,7 @@ const metrics = computed(() => {
     const count = hits ?? sum(requests);
     const value = spent ?? sum(cost);
     return [
-      { label: '归档账号', value: total.value },
+      { label: '归档账号', value: updatedAt.value ? total.value : '—' },
       {
         label: hits == null ? '本页请求' : '累计请求',
         value: compact(count) + ' 次',
@@ -1038,7 +1040,7 @@ async function execute(key: string) {
             :closable="false"
           />
         </div>
-        <SpFilterBar v-else :busy="saving" :total="loading && !items.length ? undefined : total">
+        <SpFilterBar v-else :busy="saving" :total="updatedAt ? total : undefined">
           <ElInput
             v-model="search"
             style="width: 240px"
