@@ -51,8 +51,7 @@ export interface ParseRow {
   identity: string;
   status: Exclude<ParseFilter, 'all'>;
   reason?: string;
-  /** 仅传入上层已脱敏的展示值。 */
-  masked: string;
+  credential: string;
 }
 export interface TaskResult {
   id: string;

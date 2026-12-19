@@ -11,6 +11,7 @@ const props = defineProps<{
   rows: readonly ParseRow[];
   counts: Record<ParseFilter, number>;
   title?: string;
+  showRaw?: boolean;
 }>();
 defineEmits<{ selectLine: [line: number] }>();
 const filter = defineModel<ParseFilter>({ required: true });
@@ -24,8 +25,8 @@ const rowsShown = computed(() =>
     .filter((item) => filter.value === 'all' || item.status === filter.value)
     .map((item) => ({
       ...item,
-      identity: formatStatusMessage(item.identity),
-      masked: formatStatusMessage(item.masked),
+      identity: props.showRaw ? item.identity : formatStatusMessage(item.identity),
+      credential: props.showRaw ? item.credential : formatStatusMessage(item.credential),
       reason: formatStatusMessage(item.reason),
     })),
 );
@@ -67,7 +68,12 @@ const rowsShown = computed(() =>
           <slot name="identity" :row="row">{{ row.identity }}</slot>
         </template>
       </ElTableColumn>
-      <ElTableColumn label="脱敏凭据" prop="masked" min-width="108" show-overflow-tooltip />
+      <ElTableColumn
+        :label="showRaw ? '凭据' : '脱敏凭据'"
+        prop="credential"
+        min-width="108"
+        show-overflow-tooltip
+      />
       <ElTableColumn label="解析结果" min-width="136" show-overflow-tooltip>
         <template #default="{ row }">
           <span

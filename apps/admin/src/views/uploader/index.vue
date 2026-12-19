@@ -229,7 +229,6 @@ async function loadOptions(signal: AbortSignal) {
   }
 }
 
-const editing = ref(false);
 const editor = ref<HTMLElement>();
 const filter = ref<ParseFilter>('all');
 const single = computed(() => paste.value && parsed.value.valid.length === 1);
@@ -308,12 +307,8 @@ const parsed = computed(() => {
     counts[status]++;
     return {
       line,
-      identity: safe(name, [token, proxy || '']) || '自动命名',
-      masked: token
-        ? token.length > 12
-          ? `${token.slice(0, 5)}••••••${token.slice(-4)}`
-          : '••••••'
-        : '—',
+      identity: name || '自动命名',
+      credential: token || '—',
       status,
       reason: invalid || (first ? `与第 ${first} 行相同` : ''),
     };
@@ -326,20 +321,6 @@ const parsed = computed(() => {
   };
 });
 
-// 非编辑态只给粘贴组件传脱敏副本，提交与去重始终使用原始数据。
-const displayText = computed(() => {
-  if (editing.value || !raw.value.trim()) return raw.value;
-  const lines: string[] = [];
-  for (const row of parsed.value.rows) lines[row.line - 1] = `${row.identity} | ${row.masked}`;
-  return lines.join('\n') || '[]';
-});
-function focusEditor(event: FocusEvent) {
-  editing.value = event.target instanceof HTMLTextAreaElement;
-}
-function blurEditor() {
-  editing.value = false;
-  void nextTick(() => editor.value?.querySelector('textarea')?.scrollTo(0, 0));
-}
 function updateInput(text: string) {
   raw.value = text.replaceAll('\r\n', '\n');
   filter.value = 'all';
@@ -774,7 +755,6 @@ function pause() {
   stopPolling();
   confirmOpen.value = false;
   help.value = undefined;
-  editing.value = false;
 }
 function purge() {
   if (owner) drafts.delete(owner);
@@ -874,13 +854,11 @@ watch(() => user.userInfo, purge, { flush: 'sync' });
           <template v-if="paste && !running && !results.length">
             <div ref="editor" class="entry" :class="{ blank: !parsed.counts.all }">
               <SpPaste
-                :model-value="displayText"
+                :model-value="raw"
                 :count="parsed.counts.all"
                 :disabled="reading"
                 accept=".json,.jsonl,.txt"
                 @update:model-value="updateInput"
-                @focusin="focusEditor"
-                @focusout="blurEditor"
                 @click.capture="enableMultiple"
                 @change.capture="pickFiles"
                 @drop.capture="appendFiles($event.dataTransfer?.files)"
@@ -918,6 +896,7 @@ watch(() => user.userInfo, purge, { flush: 'sync' });
               v-model="filter"
               :rows="parsed.rows"
               :counts="parsed.counts"
+              show-raw
               @select-line="locate"
             >
               <template #footer>
@@ -1255,7 +1234,7 @@ watch(() => user.userInfo, purge, { flush: 'sync' });
                 <ElFormItem label="独立代理地址（优先使用每行指定的代理）">
                   <ElInput
                     v-model="form.proxy"
-                    type="password"
+                    :type="paste ? 'text' : 'password'"
                     autocomplete="off"
                     placeholder="可选，输入完整代理地址"
                   />

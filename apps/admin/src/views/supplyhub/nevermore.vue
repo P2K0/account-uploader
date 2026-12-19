@@ -611,7 +611,7 @@ const parsed = computed(() => {
     result.push({
       line: index + 1,
       identity: safe(email),
-      masked: (present ? '••••••••' : '—') + (proxy ? ' / ••••' : ''),
+      credential: (present ? '••••••••' : '—') + (proxy ? ' / ••••' : ''),
       status,
       reason: error || (first ? '同第 ' + first + ' 行' : ''),
     });
@@ -619,7 +619,7 @@ const parsed = computed(() => {
   return { rows: result, counts };
 });
 const maskedBatch = computed(() =>
-  parsed.value.rows.map((row) => row.identity + '|' + row.masked).join('\n'),
+  parsed.value.rows.map((row) => row.identity + '|' + row.credential).join('\n'),
 );
 const checked = ref<number>();
 let edit = 0;
