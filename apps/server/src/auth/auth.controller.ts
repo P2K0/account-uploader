@@ -4,10 +4,10 @@ import { AuthService } from './auth.service.js';
 /**
  * 从 Authorization 请求头提取 Bearer Token
  */
-export function extractBearerToken(authorization?: string): string | null {
-  if (!authorization) return null;
-  const match = /^Bearer\s+([A-Za-z0-9._~+/-]+={0,2})$/i.exec(authorization.trim());
-  return match ? match[1] : null;
+export function extractBearerToken(authorization?: string, sessionAuthorization?: string): string | null {
+  const bearer = /^Bearer\s+([A-Za-z0-9._~+/-]+={0,2})$/i;
+  return bearer.exec(authorization?.trim() ?? '')?.[1] ??
+    bearer.exec(sessionAuthorization?.trim() ?? '')?.[1] ?? null;
 }
 
 @Controller('api/auth')
@@ -21,8 +21,11 @@ export class AuthController {
   }
 
   @Get('me')
-  async me(@Headers('authorization') authorization?: string) {
-    const token = extractBearerToken(authorization);
+  async me(
+    @Headers('authorization') authorization?: string,
+    @Headers('x-account-uploader-session') sessionAuthorization?: string,
+  ) {
+    const token = extractBearerToken(authorization, sessionAuthorization);
     const session =
       this.authService.getSession(token) ??
       (this.authService.isDevBypassEnabled() ? this.authService.getDevBypassSession() : null);
@@ -33,8 +36,11 @@ export class AuthController {
   }
 
   @Post('logout')
-  async logout(@Headers('authorization') authorization?: string) {
-    const token = extractBearerToken(authorization);
+  async logout(
+    @Headers('authorization') authorization?: string,
+    @Headers('x-account-uploader-session') sessionAuthorization?: string,
+  ) {
+    const token = extractBearerToken(authorization, sessionAuthorization);
     this.authService.logout(token);
     return { ok: true, data: { loggedOut: true } };
   }

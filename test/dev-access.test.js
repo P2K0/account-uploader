@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { get } from 'node:http';
+import { createServer as createHttpServer, request as httpRequest } from 'node:http';
 import { createServer } from 'node:net';
 import { setTimeout } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -10,7 +10,7 @@ import test from 'node:test';
 const project = fileURLToPath(new URL('../', import.meta.url));
 const tunnelPassword = 'local-test-fixture_G6Y8ySErK5A5jwZx';
 
-async function startServer(t, args = []) {
+async function startServer(t, args = [], env = {}) {
   const socket = createServer().listen(0, '127.0.0.1');
   await once(socket, 'listening');
   const { port } = socket.address();
@@ -31,6 +31,7 @@ async function startServer(t, args = []) {
       SUPPLYHUB_USERNAME: '',
       SUPPLYHUB_PASSWORD: '',
       SUPPLYHUB_TOKEN_STORE_PATH: '',
+      ...env,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -49,12 +50,24 @@ async function startServer(t, args = []) {
   }
   assert.match(startup, /Account uploader listening/, startup);
 
-  return (path, headers = {}) => new Promise((resolve, reject) => {
-    const request = get(`http://127.0.0.1:${port}${path}`, { headers, signal: AbortSignal.timeout(5000) }, (response) => {
-      response.resume();
-      resolve(response);
+  return (path, headers = {}, body) => new Promise((resolve, reject) => {
+    const request = httpRequest(`http://127.0.0.1:${port}${path}`, {
+      headers: body ? { ...headers, 'Content-Type': 'application/json' } : headers,
+      method: body ? 'POST' : 'GET',
+      signal: AbortSignal.timeout(5000),
+    }, (response) => {
+      let content = '';
+      response.setEncoding('utf8');
+      response.on('data', (chunk) => { content += chunk; });
+      response.on('error', reject);
+      response.on('end', () => resolve({
+        content,
+        headers: response.headers,
+        statusCode: response.statusCode,
+      }));
     });
     request.on('error', reject);
+    request.end(body && JSON.stringify(body));
   });
 }
 
@@ -89,4 +102,36 @@ test('the tunnel instance requires login and a request marker for the API', asyn
   assert.equal((await request('/api/status')).statusCode, 401);
   assert.equal((await request('/api/status', { authorization })).statusCode, 403);
   assert.equal((await request('/api/status', { authorization, 'X-Account-Uploader-Request': '1' })).statusCode, 200);
+});
+
+test('the tunnel accepts Basic and application session authentication on the same request', async (t) => {
+  const upstream = createHttpServer((req, res) => {
+    res.setHeader('Content-Type', 'application/json');
+    if (req.url === '/api/admin-login') {
+      res.setHeader('Set-Cookie', 'sid=fixture; Path=/; HttpOnly');
+    }
+    res.end(JSON.stringify({ role: 'vendor', vendor: { level: 'manager' } }));
+  }).listen(0, '127.0.0.1');
+  await once(upstream, 'listening');
+  t.after(() => new Promise((resolve) => upstream.close(resolve)));
+
+  const request = await startServer(t, [], {
+    UPSTREAM_BASE_URL: `http://127.0.0.1:${upstream.address().port}`,
+  });
+  const headers = {
+    authorization: `Basic ${Buffer.from(`uploader:${tunnelPassword}`).toString('base64')}`,
+    'X-Account-Uploader-Request': '1',
+  };
+  const login = await request('/api/auth/login', headers, {
+    username: 'fixture-vendor',
+    password: 'fixture-password',
+  });
+  assert.equal(login.statusCode, 201);
+  const { accessToken } = JSON.parse(login.content).data;
+  const session = { 'X-Account-Uploader-Session': `Bearer ${accessToken}` };
+  assert.equal((await request('/api/auth/me', headers)).statusCode, 401);
+  assert.equal((await request('/api/auth/me', { ...headers, ...session })).statusCode, 200);
+  assert.equal((await request('/api/auth/me', { ...session, 'X-Account-Uploader-Request': '1' })).statusCode, 401);
+  await request('/api/auth/logout', { ...headers, ...session }, {});
+  assert.equal((await request('/api/auth/me', { ...headers, ...session })).statusCode, 401);
 });

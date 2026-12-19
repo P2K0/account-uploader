@@ -13,7 +13,10 @@ export class AuthMiddleware implements NestMiddleware {
 
   use(req: Request, res: Response, next: NextFunction) {
     const fullPath = (req.originalUrl || req.url || '').split('?')[0];
-    const token = extractBearerToken(req.get('authorization'));
+    const token = extractBearerToken(
+      req.get('authorization'),
+      req.get('x-account-uploader-session'),
+    );
     const session = this.authService.getSession(token);
 
     if (PUBLIC_API_PATHS.has(fullPath)) {
