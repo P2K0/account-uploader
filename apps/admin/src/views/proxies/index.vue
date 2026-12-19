@@ -211,6 +211,55 @@ const feedback = ref(new Map<string, string>());
 const deleting = ref(false);
 const deleteOpen = ref(false);
 const targets = shallowRef<ProxyRow[]>([]);
+const searchInput = ref<InstanceType<typeof ElInput>>();
+const batchBar = ref<InstanceType<typeof SpBatchBar>>();
+let rowTrigger: HTMLButtonElement | null = null;
+let keyboardMenu = false;
+
+// 行菜单传送到页面根部，选择删除时焦点已离开原行。
+function rememberRowTrigger(event: Event) {
+  if (event.target instanceof Element) {
+    rowTrigger = event.target.closest('button');
+    keyboardMenu = event instanceof KeyboardEvent;
+  }
+}
+
+// 部分键盘入口只聚焦菜单容器。仅在焦点仍停在本行菜单时补齐首项焦点。
+function focusMenuItem(event: FocusEvent) {
+  const menu = event.relatedTarget;
+  if (
+    !keyboardMenu ||
+    !rowTrigger?.id ||
+    !(menu instanceof HTMLElement) ||
+    menu.getAttribute('aria-labelledby') !== rowTrigger.id
+  ) {
+    return;
+  }
+  requestAnimationFrame(() => {
+    if (!active || document.activeElement !== menu) return;
+    menu
+      .querySelector<HTMLElement>('[role="menuitem"]:not([aria-disabled="true"])')
+      ?.focus();
+  });
+}
+
+function restoreDeleteFocus() {
+  if (!active || deleteOpen.value || drawer.value) return;
+  // 刷新列表时勾选会短暂清空，浮条可能已重建。
+  const bar = batchBar.value?.$el;
+  const trigger =
+    rowTrigger ??
+    (bar instanceof HTMLElement
+      ? bar.querySelector<HTMLButtonElement>('button.el-button--danger')
+      : null);
+  rowTrigger = null;
+  if (trigger?.isConnected && !trigger.disabled) {
+    trigger.focus({ preventScroll: true });
+  } else {
+    searchInput.value?.focus();
+  }
+}
+
 const locked = computed(
   () => loading.value || stale.value || pending.value || deleting.value,
 );
@@ -650,6 +699,7 @@ async function submit() {
 
 function stop() {
   active = false;
+  rowTrigger = null;
   picked = [];
   version++;
   session++;
@@ -731,6 +781,7 @@ usePageRefresh(() => {
         />
         <SpFilterBar @reset="reset">
           <ElInput
+            ref="searchInput"
             v-model="query.q"
             clearable
             aria-label="搜索名称或地址"
@@ -919,6 +970,9 @@ usePageRefresh(() => {
                       ? [{ key: 'delete', label: '删除', danger: true }]
                       : []
                   "
+                  @keydown.capture="rememberRowTrigger"
+                  @click.capture="rememberRowTrigger"
+                  @focusout="focusMenuItem"
                   @command="command($event, [row as ProxyRow])"
                 />
               </template>
@@ -959,9 +1013,11 @@ usePageRefresh(() => {
         </template>
       </section>
       <SpBatchBar
+        ref="batchBar"
         :count="selected.length"
         :actions="batchActions"
         :pending="locked"
+        @click.capture="rowTrigger = null"
         @clear="table?.clearSelection()"
         @command="command($event, selected)"
       >
@@ -976,6 +1032,7 @@ usePageRefresh(() => {
         :title="`删除 ${targets.length} 个代理节点`"
         :names="targets.map((row) => row.name)"
         :description="`删除后节点将从代理池移除，操作不可撤销。绑定账号数为 ${bound}，请先确认连接不会中断。`"
+        @closed="restoreDeleteFocus"
         @confirm="remove"
       />
 
