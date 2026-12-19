@@ -32,6 +32,7 @@ import {
   ElTooltip,
 } from 'element-plus';
 
+import { formatLoadError } from '#/api/request';
 import {
   formatProviderLabel,
   formatStatus,
@@ -300,9 +301,7 @@ const { loading, refresh } = usePageRefresh(async (signal) => {
     } catch (cause) {
       if (!valid()) continue;
       resetData();
-      error.value =
-        formatStatusMessage(cause instanceof Error ? cause.message : '') ||
-        '请稍后重试';
+      error.value = formatLoadError(cause, '用量数据读取失败');
     }
     return;
   }

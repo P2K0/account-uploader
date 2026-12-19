@@ -29,6 +29,7 @@ import {
   ElTooltip,
 } from 'element-plus';
 
+import { formatLoadError } from '#/api/request';
 import {
   formatStatus,
   formatStatusMessage,
@@ -322,10 +323,7 @@ async function load(signal: AbortSignal) {
       return;
     } catch (error) {
       if (signal.aborted || current !== version) continue;
-      const message = formatStatusMessage(error instanceof Error ? error.message : '');
-      failure.value = /timeout/i.test(message)
-        ? '请求超时，请稍后重试'
-        : message || '供应商列表加载失败，请稍后重试';
+      failure.value = formatLoadError(error, '供应商列表加载失败');
       checked.value = false;
       clearSelection();
       form.password = '';

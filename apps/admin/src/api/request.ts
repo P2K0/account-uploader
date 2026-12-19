@@ -33,6 +33,30 @@ export function formatSafeText(input: unknown, fallback = ''): string {
   return text || fallback;
 }
 
+/** 列表加载失败只展示可操作的中文说明，不回显请求库或上游的原始错误。 */
+export function formatLoadError(error: unknown, fallback = '数据加载失败'): string {
+  const cause = error as null | {
+    code?: string;
+    message?: string;
+    response?: { data?: { error?: string; message?: string }; status?: number };
+  };
+  const data = cause?.response?.data;
+  const message = formatSafeText(data?.error || data?.message || cause?.message);
+  const status = cause?.response?.status ?? Number(message.match(/status code (\d{3})/i)?.[1]);
+  if (message.includes('上游连接尚未配置')) return '上游连接尚未配置，请联系管理员配置后重试。';
+  if (status === 401) return '登录已失效，请重新登录。';
+  if (status === 403) return '没有查看权限，请联系管理员确认权限后重试。';
+  if (status === 429) return '请求过于频繁，请稍后重试。';
+  if (status === 408 || status === 504 || cause?.code === 'ECONNABORTED' || /timeout|超时/i.test(message)) {
+    return '请求超时，请稍后重试。';
+  }
+  if (status >= 500 && status < 600) return `服务暂时不可用（${status}），请稍后重试。`;
+  if (cause?.code === 'ERR_NETWORK' || /network error|failed to fetch/i.test(message)) {
+    return '无法连接服务器，请检查网络后重试。';
+  }
+  return `${fallback}，请稍后重试。`;
+}
+
 const { apiURL } = useAppConfig(import.meta.env, import.meta.env.PROD);
 const resolvedApiURL = apiURL || '/api';
 
@@ -100,7 +124,11 @@ function createRequestClient(baseURL: string, options?: RequestClientOptions) {
 
       const responseData = error?.response?.data ?? {};
       const errorMessage = formatSafeText(responseData?.error ?? responseData?.message, '');
-      const message = (errorMessage || formatSafeText(msg)).trim() || '请求失败';
+      const isListRead = error?.config?.method === 'get' &&
+        ['/accounts', '/accounts/archived', '/usage/overview', '/usage/requests', '/vendors'].includes(error.config.url);
+      const message = isListRead
+        ? formatLoadError(error)
+        : (errorMessage || formatSafeText(msg)).trim() || '请求失败';
       if (visibleErrors.has(message)) return;
       visibleErrors.add(message);
       ElMessage.error({

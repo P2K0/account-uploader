@@ -25,6 +25,7 @@ import {
   ElTooltip,
 } from 'element-plus';
 
+import { formatLoadError } from '#/api/request';
 import {
   formatAccountStatus,
   formatProviderLabel,
@@ -367,7 +368,7 @@ async function loadList(reset = true) {
     updatedAt.value = new Date();
   } catch (e) {
     if (version === listVersion)
-      error.value = safe(e instanceof Error ? e.message : '') || '账号列表读取失败';
+      error.value = formatLoadError(e, '账号列表读取失败');
   } finally {
     if (version === listVersion) loading.value = false;
   }
