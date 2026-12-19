@@ -252,7 +252,8 @@ export const uploaderApi = {
     requestClient.post<Record<string, any>>('/accounts/batch/delete', data),
 
   // 下级供应商
-  listVendors: (params: Record<string, any>) => requestClient.get<Record<string, any>>('/vendors', { params }),
+  listVendors: (params: Record<string, any>, options?: RequestErrorOptions) =>
+    requestClient.get<Record<string, any>>('/vendors', { ...options, params }),
   createVendor: (data: Record<string, any>) => requestClient.post('/vendors', data),
   updateVendor: (id: string, data: Record<string, any>) =>
     requestClient.put(`/vendors/${encodeURIComponent(id)}`, data),
@@ -302,7 +303,8 @@ export const uploaderApi = {
     start_date?: string;
     vendor_id?: string;
     window?: string;
-  }) => requestClient.get<Record<string, any>>('/usage/overview', { params }),
+  }, options?: RequestErrorOptions) =>
+    requestClient.get<Record<string, any>>('/usage/overview', { ...options, params }),
   listUsageRequests: (params?: {
     end_date?: string;
     limit?: number;
@@ -311,7 +313,8 @@ export const uploaderApi = {
     start_date?: string;
     vendor_id?: string;
     window?: string;
-  }) => requestClient.get<Record<string, any>>('/usage/requests', { params }),
+  }, options?: RequestErrorOptions) =>
+    requestClient.get<Record<string, any>>('/usage/requests', { ...options, params }),
   listProxies: (params?: {
     grade?: string;
     limit?: number;

@@ -257,13 +257,14 @@ const { loading, refresh } = usePageRefresh(async (signal) => {
         vendor_id: selected.value?.value,
         ...timeParams(),
       };
+      // 概览与流水共用页内错误态和重试入口。
+      const errorOptions = { silentError: true };
       const [overview, list] = await Promise.all([
-        uploaderApi.getUsageOverview(params),
-        uploaderApi.listUsageRequests({
-          ...params,
-          limit: limit.value,
-          page: page.value,
-        }),
+        uploaderApi.getUsageOverview(params, errorOptions),
+        uploaderApi.listUsageRequests(
+          { ...params, limit: limit.value, page: page.value },
+          errorOptions,
+        ),
       ]);
       if (!valid()) continue;
       if (

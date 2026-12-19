@@ -298,13 +298,16 @@ async function load(signal: AbortSignal) {
   while (!signal.aborted) {
     const current = version;
     try {
-      const response = await uploaderApi.listVendors({
-        ...scope(),
-        team_id: query.team_id,
-        page: query.page,
-        limit: query.limit,
-        q: query.q,
-      });
+      const response = await uploaderApi.listVendors(
+        {
+          ...scope(),
+          team_id: query.team_id,
+          page: query.page,
+          limit: query.limit,
+          q: query.q,
+        },
+        { silentError: true },
+      );
       if (signal.aborted || current !== version) continue;
       if (!Array.isArray(response?.items)) throw new Error('供应商列表响应不完整');
       if (query.page > 1 && response.total <= (query.page - 1) * query.limit) {
