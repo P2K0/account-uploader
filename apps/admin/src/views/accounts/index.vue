@@ -161,6 +161,7 @@ const dialog = ref('');
 const targets = ref<Row[]>([]);
 const batch = ref(false);
 const proxyId = ref('');
+const proxySelect = ref<InstanceType<typeof ElSelect>>();
 const proxyLoading = ref(false);
 const proxies = ref(new Map<string, Row>());
 const notes = new Map<string, string>();
@@ -1528,6 +1529,7 @@ async function execute(key: string) {
         :show-close="!saving"
         :close-on-click-modal="!saving"
         :close-on-press-escape="!saving"
+        @opened="proxySelect?.focus()"
         @close="dialog = ''"
         @closed="returnFocus(dialogTrigger)"
       >
@@ -1539,7 +1541,9 @@ async function execute(key: string) {
           </template>
           <label>选择代理</label>
           <ElSelect
+            ref="proxySelect"
             v-model="proxyId"
+            automatic-dropdown
             filterable
             aria-label="选择代理"
             placeholder="搜索节点名称或地址"
