@@ -59,6 +59,10 @@ export function formatLoadError(error: unknown, fallback = '数据加载失败')
 
 const { apiURL } = useAppConfig(import.meta.env, import.meta.env.PROD);
 const resolvedApiURL = apiURL || '/api';
+// 穿透入口的 Basic Auth 由浏览器保留在 Authorization。
+const sessionHeader = import.meta.env.VITE_UPLOADER_TUNNEL === 'true'
+  ? 'X-Account-Uploader-Session'
+  : 'Authorization';
 
 function createRequestClient(baseURL: string, options?: RequestClientOptions) {
   const client = new RequestClient({
@@ -72,7 +76,7 @@ function createRequestClient(baseURL: string, options?: RequestClientOptions) {
       config.headers['X-Account-Uploader-Request'] = '1';
       const accessStore = useAccessStore();
       if (accessStore.accessToken && accessStore.accessToken !== 'gateway-session') {
-        config.headers.Authorization = `Bearer ${accessStore.accessToken}`;
+        config.headers[sessionHeader] = `Bearer ${accessStore.accessToken}`;
       }
       return config;
     },
