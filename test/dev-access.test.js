@@ -104,6 +104,26 @@ test('the tunnel instance requires login and a request marker for the API', asyn
   assert.equal((await request('/api/status', { authorization, 'X-Account-Uploader-Request': '1' })).statusCode, 200);
 });
 
+test('an application-only tunnel serves the login page over HTTPS and protects business APIs', async (t) => {
+  const request = await startServer(t, [], {
+    UPLOADER_TUNNEL_AUTH: 'app',
+    UPLOADER_TUNNEL_PASSWORD: '',
+  });
+  const https = { 'X-Forwarded-Proto': 'https' };
+  const marked = { ...https, 'X-Account-Uploader-Request': '1' };
+  assert.equal((await request('/')).statusCode, 403);
+  const homepage = await request('/', https);
+  assert.equal(homepage.statusCode, 200);
+  assert.equal(homepage.headers['www-authenticate'], undefined);
+  assert.equal((await request('/api/auth/login', https, {})).statusCode, 403);
+  assert.equal((await request('/api/auth/login', marked, {})).statusCode, 401);
+  for (const path of ['/api/auth/me', '/api/status?verify=1', '/api/dashboard', '/api/vendors']) {
+    const response = await request(path, marked);
+    assert.equal(response.statusCode, 401, path);
+    assert.equal(response.headers['www-authenticate'], undefined, path);
+  }
+});
+
 test('the tunnel accepts Basic and application session authentication on the same request', async (t) => {
   const upstream = createHttpServer((req, res) => {
     res.setHeader('Content-Type', 'application/json');

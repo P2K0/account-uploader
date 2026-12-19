@@ -9,6 +9,13 @@ const __dirname = dirname(__filename);
 /** Monorepo 仓库根目录（apps/server/dist -> 向上三级） */
 export const repoRoot = resolve(__dirname, '../../..');
 
+/** 仅对明确启用穿透的非开发实例开放应用单次登录。 */
+export function isApplicationOnlyTunnel(): boolean {
+  return process.env.UPLOADER_TUNNEL_ENABLED === '1' &&
+    process.env.UPLOADER_TUNNEL_AUTH === 'app' &&
+    !process.argv.includes('--dev', 2);
+}
+
 /**
  * 优先从当前工作目录加载 .env，再回退加载仓库根目录 .env，
  * 避免 pnpm --filter @uploader/server dev 将 cwd 切到 apps/server 时漏读根目录配置。

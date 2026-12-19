@@ -3,9 +3,10 @@ import type { NextFunction, Request, Response } from 'express';
 import { authSessionStorage } from './auth-context.js';
 import { extractBearerToken } from './auth.controller.js';
 import { AuthService } from './auth.service.js';
+import { isApplicationOnlyTunnel } from '../env.js';
 
 // 无需登录即可访问的公开接口路径（相对于 /api 或完整路径）
-const PUBLIC_API_PATHS = new Set(['/api/auth/login', '/api/auth/logout', '/api/status']);
+const PUBLIC_API_PATHS = new Set(['/api/auth/login', '/api/auth/logout']);
 
 @Injectable()
 export class AuthMiddleware implements NestMiddleware {
@@ -19,7 +20,7 @@ export class AuthMiddleware implements NestMiddleware {
     );
     const session = this.authService.getSession(token);
 
-    if (PUBLIC_API_PATHS.has(fullPath)) {
+    if (PUBLIC_API_PATHS.has(fullPath) || (fullPath === '/api/status' && !isApplicationOnlyTunnel())) {
       if (session) {
         return authSessionStorage.run(session, () => next());
       }

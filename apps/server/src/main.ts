@@ -7,7 +7,7 @@ import { existsSync } from 'node:fs';
 import { extname, join, resolve } from 'node:path';
 import { AppModule } from './app.module.js';
 import { AppLoggerService } from './common/logger.service.js';
-import { repoRoot } from './env.js';
+import { isApplicationOnlyTunnel, repoRoot } from './env.js';
 
 const adminDistDir = resolve(repoRoot, 'apps/admin/dist');
 const legacyPublicDir = resolve(repoRoot, 'public');
@@ -16,8 +16,9 @@ export async function createNestApp() {
   const isDev = process.argv.includes('--dev', 2);
   const tunnelPassword = process.env.UPLOADER_TUNNEL_PASSWORD || '';
   const tunnelEnabled = !isDev && (process.env.UPLOADER_TUNNEL_ENABLED === '1' || Boolean(tunnelPassword));
+  const applicationOnlyTunnel = isApplicationOnlyTunnel();
 
-  if (tunnelEnabled && !/^[A-Za-z0-9_-]{32,}$/.test(tunnelPassword)) {
+  if (tunnelEnabled && !applicationOnlyTunnel && !/^[A-Za-z0-9_-]{32,}$/.test(tunnelPassword)) {
     throw new Error(
       'UPLOADER_TUNNEL_PASSWORD must be a randomly generated base64url password of at least 32 characters.',
     );
@@ -41,12 +42,18 @@ export async function createNestApp() {
   }
 
   if (tunnelEnabled) {
-    const expected = createHash('sha256').update(`uploader:${tunnelPassword}`).digest();
+    const expected = applicationOnlyTunnel
+      ? null
+      : createHash('sha256').update(`uploader:${tunnelPassword}`).digest();
     expressApp.use((req: express.Request, res: express.Response, next: express.NextFunction) => {
       res.set('Cache-Control', 'private, no-store');
       res.set('Content-Security-Policy', "frame-ancestors 'none'");
 
-      if (req.get('X-Forwarded-Proto') === 'http') {
+      const proto = req.get('X-Forwarded-Proto');
+      if (expected === null) {
+        return proto === 'https' ? next() : res.sendStatus(403);
+      }
+      if (proto === 'http') {
         return res.sendStatus(403);
       }
 
