@@ -385,11 +385,10 @@ async function loadPage(scope: 'all' | 'list' | 'tab' = 'tab', withOptions = fal
       const reads = products.map((p) =>
         p.value === client_type && !q.trim() && !status
           ? list
-          : api.listNevermoreAccounts({
-              client_type: p.value,
-              limit: 1,
-              offset: 0,
-            }),
+          : api.listNevermoreAccounts(
+              { client_type: p.value, limit: 1, offset: 0 },
+              { silentError: true },
+            ),
       );
       tasks.push(
         Promise.allSettled(reads).then((results) => {

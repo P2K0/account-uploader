@@ -308,21 +308,18 @@ async function loadGroups(version: number) {
 }
 async function loadCounts() {
   const version = ++countVersion;
+  const options = { silentError: true };
   await Promise.all(
     statuses.map(async (key) => {
       let value = null;
       try {
         const result =
           key === 'archived'
-            ? await uploaderApi.listArchivedAccounts({ page: 1, limit: 1 })
-            : await uploaderApi.listAccounts({
-                provider,
-                status: key,
-                page: 1,
-                limit: 1,
-                include_runtime: '0',
-                include_revenue: '0',
-              });
+            ? await uploaderApi.listArchivedAccounts({ page: 1, limit: 1 }, options)
+            : await uploaderApi.listAccounts(
+                { provider, status: key, page: 1, limit: 1, include_runtime: '0', include_revenue: '0' },
+                options,
+              );
         if (Number.isSafeInteger(result.total) && result.total >= 0) value = result.total;
       } catch {
         /* 计数不可用时不拿命中数代替 */

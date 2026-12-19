@@ -1,3 +1,5 @@
+import type { RequestErrorOptions } from '#/api/request';
+
 import { formatSafeText, requestClient } from '#/api/request';
 
 export interface UpstreamStatus {
@@ -185,9 +187,13 @@ export const formatRequestStatus = (status?: string) => formatStatus('request', 
 
 export const uploaderApi = {
   // 上游聚合服务基础状态与大屏
-  getStatus: (verify = false) =>
-    requestClient.get<UpstreamStatus>('/status', { params: verify ? { verify: '1' } : undefined }),
-  reconnect: () => requestClient.post<UpstreamStatus>('/reconnect'),
+  getStatus: (verify = false, options?: RequestErrorOptions) =>
+    requestClient.get<UpstreamStatus>('/status', {
+      ...options,
+      params: verify ? { verify: '1' } : undefined,
+    }),
+  reconnect: (options?: RequestErrorOptions) =>
+    requestClient.post<UpstreamStatus>('/reconnect', undefined, options),
   getOptions: () => requestClient.get<Record<string, any>>('/options'),
   getDashboard: (params?: { end_date?: string; provider?: string; start_date?: string; window?: string }) =>
     requestClient.get<Record<string, any>>('/dashboard', { params }),
@@ -218,9 +224,10 @@ export const uploaderApi = {
     ),
 
   // 账号列表与操作
-  listAccounts: (params: Record<string, any>) => requestClient.get<Record<string, any>>('/accounts', { params }),
-  listArchivedAccounts: (params?: { limit?: number; page?: number }) =>
-    requestClient.get<Record<string, any>>('/accounts/archived', { params }),
+  listAccounts: (params: Record<string, any>, options?: RequestErrorOptions) =>
+    requestClient.get<Record<string, any>>('/accounts', { ...options, params }),
+  listArchivedAccounts: (params?: { limit?: number; page?: number }, options?: RequestErrorOptions) =>
+    requestClient.get<Record<string, any>>('/accounts/archived', { ...options, params }),
   patchAccountStatus: (id: string, data: { revision?: number; status: string }) =>
     requestClient.request(`/accounts/${encodeURIComponent(id)}/status`, {
       data,
@@ -326,11 +333,13 @@ export const uploaderApi = {
 };
 
 export const supplyHubApi = {
-  getStatus: (verify = false) =>
+  getStatus: (verify = false, options?: RequestErrorOptions) =>
     requestClient.get<SupplyHubStatus>('/supplyhub/status', {
+      ...options,
       params: verify ? { verify: '1' } : undefined,
     }),
-  reconnect: () => requestClient.post<SupplyHubStatus>('/supplyhub/reconnect'),
+  reconnect: (options?: RequestErrorOptions) =>
+    requestClient.post<SupplyHubStatus>('/supplyhub/reconnect', undefined, options),
 
   // Account (nevermore)
   getNevermoreOptions: (refresh = false) =>
@@ -338,8 +347,8 @@ export const supplyHubApi = {
       params: refresh ? { refresh: '1' } : undefined,
     }),
   getNevermoreDashboard: () => requestClient.get<Record<string, any>>('/supplyhub/nevermore/dashboard'),
-  listNevermoreAccounts: (params: Record<string, any>) =>
-    requestClient.get<Record<string, any>>('/supplyhub/nevermore/accounts', { params }),
+  listNevermoreAccounts: (params: Record<string, any>, options?: RequestErrorOptions) =>
+    requestClient.get<Record<string, any>>('/supplyhub/nevermore/accounts', { ...options, params }),
   precheckBatchJob: (data: Record<string, any>) =>
     requestClient.post<Record<string, any>>('/supplyhub/nevermore/batch-jobs/precheck', data),
   createBatchJob: (data: Record<string, any>) =>
@@ -433,6 +442,7 @@ export interface LoginResult {
 
 export const authApi = {
   getMe: () => requestClient.get<AuthUserInfo>('/auth/me'),
-  login: (data: LoginParams) => requestClient.post<LoginResult>('/auth/login', data),
+  login: (data: LoginParams, options?: RequestErrorOptions) =>
+    requestClient.post<LoginResult>('/auth/login', data, options),
   logout: () => requestClient.post<{ loggedOut: boolean }>('/auth/logout', {}),
 };

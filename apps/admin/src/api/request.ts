@@ -9,10 +9,22 @@ import { ElMessage } from 'element-plus';
 import { router } from '#/router';
 import { useAuthStore } from '#/store';
 
+export interface RequestErrorOptions {
+  /** 错误由调用方展示或降级，仍拒绝请求并处理会话失效。 */
+  silentError?: boolean;
+}
+
+declare module '@vben/request' {
+  interface AxiosRequestConfig extends RequestErrorOptions {}
+}
+
 export function formatSafeText(input: unknown, fallback = ''): string {
   if (input === undefined || input === null) return fallback;
   let text = typeof input === 'string' ? input : String(input);
   if (!text) return fallback;
+  if (/\b(?:UPSTREAM|SUPPLYHUB)_(?:USERNAME|PASSWORD)\b/.test(text)) {
+    return '上游连接尚未配置，请联系管理员。';
+  }
   text = text.replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{6,}/gi, '$1 [REDACTED]');
   text = text.replace(
     /("(?:password|token|secret|refresh_token|access_token|session_key|cookie|api_key)"\s*:\s*)"[^"]*"/gi,
@@ -49,7 +61,10 @@ function createRequestClient(baseURL: string, options?: RequestClientOptions) {
       if (body && typeof body === 'object' && 'ok' in body) {
         if (body.ok === false) {
           const msg = formatSafeText(body.error || body.message, '请求失败');
-          return Promise.reject(new Error(msg));
+          // 业务错误也沿用请求选项，不把含鉴权头和表单的完整配置附到错误上。
+          return Promise.reject(Object.assign(new Error(msg), {
+            silentError: response.config.silentError,
+          }));
         }
         return body.data;
       }
@@ -57,7 +72,7 @@ function createRequestClient(baseURL: string, options?: RequestClientOptions) {
     },
   });
 
-  let last401ToastAt = 0;
+  const visibleErrors = new Set<string>();
 
   client.addResponseInterceptor(
     errorMessageResponseInterceptor((msg: string, error) => {
@@ -80,15 +95,19 @@ function createRequestClient(baseURL: string, options?: RequestClientOptions) {
             query: { redirect: encodeURIComponent(router.currentRoute.value.fullPath) },
           });
         }
-        const now = Date.now();
-        if (now - last401ToastAt < 2000) {
-          return;
-        }
-        last401ToastAt = now;
       }
+      if (error?.config?.silentError || error?.silentError) return;
+
       const responseData = error?.response?.data ?? {};
       const errorMessage = formatSafeText(responseData?.error ?? responseData?.message, '');
-      ElMessage.error(errorMessage || formatSafeText(msg, '请求失败'));
+      const message = (errorMessage || formatSafeText(msg)).trim() || '请求失败';
+      if (visibleErrors.has(message)) return;
+      visibleErrors.add(message);
+      ElMessage.error({
+        message,
+        duration: 3000,
+        onClose: () => visibleErrors.delete(message),
+      });
     }),
   );
 

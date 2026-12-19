@@ -1,5 +1,7 @@
 import type { UserInfo } from '@vben/types';
 
+import type { RequestErrorOptions } from '#/api/request';
+
 import { ref } from 'vue';
 import { useRouter } from 'vue-router';
 
@@ -25,13 +27,16 @@ export const useAuthStore = defineStore('auth', () => {
   /**
    * 账号密码登录上游网关并写入角色与会话 Token
    */
-  async function authLogin(params: { password?: string; username?: string }) {
+  async function authLogin(
+    params: { password?: string; username?: string },
+    options?: RequestErrorOptions,
+  ) {
     loginLoading.value = true;
     try {
-      const res = await authApi.login({
-        password: params.password || '',
-        username: params.username || '',
-      });
+      const res = await authApi.login(
+        { password: params.password || '', username: params.username || '' },
+        options,
+      );
       const userInfo: UserInfo = {
         avatar: res.user.avatar || preferences.app.defaultAvatar,
         canManageVendors: res.user.canManageVendors,

@@ -19,14 +19,10 @@ function createPoolBadge(identity: Readonly<Ref<string>>, provider: string) {
     try {
       const totals = await Promise.all(
         ['needs_auth', 'banned'].map(async (status) => {
-          const { total } = await uploaderApi.listAccounts({
-            include_revenue: '0',
-            include_runtime: '0',
-            limit: 1,
-            page: 1,
-            provider,
-            status,
-          });
+          const { total } = await uploaderApi.listAccounts(
+            { include_revenue: '0', include_runtime: '0', limit: 1, page: 1, provider, status },
+            { silentError: true },
+          );
           if (!Number.isSafeInteger(total) || total < 0) return null;
           return total as number;
         }),

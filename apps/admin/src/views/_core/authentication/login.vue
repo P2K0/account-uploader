@@ -68,7 +68,10 @@ async function handleSubmit() {
     return;
   }
   try {
-    await auth.authLogin({ username: username.value.trim(), password: password.value });
+    await auth.authLogin(
+      { username: username.value.trim(), password: password.value },
+      { silentError: true },
+    );
   } catch (cause) {
     if (disposed) return;
     const response = (cause as { response?: { status: number; headers?: Record<string, string> } })?.response;

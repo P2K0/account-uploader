@@ -37,7 +37,7 @@ function createGatewayStatus(
     const targets = sources();
     checking.value = true;
     const results = await Promise.allSettled(
-      targets.map((target) => target.api.getStatus(verify)),
+      targets.map((target) => target.api.getStatus(verify, { silentError: true })),
     );
     if (id !== version) return;
     entries.value = targets.map(({ key, name }, index): GatewayEntry => {
@@ -78,7 +78,9 @@ function createGatewayStatus(
     const id = ++version;
     reconnecting.value = true;
     try {
-      const results = await Promise.allSettled(sources().map((target) => target.api.reconnect()));
+      const results = await Promise.allSettled(
+        sources().map((target) => target.api.reconnect({ silentError: true })),
+      );
       if (id !== version) return;
       await check(id, true);
       if (id !== version) return;
