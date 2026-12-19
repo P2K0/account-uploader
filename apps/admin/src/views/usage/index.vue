@@ -59,6 +59,8 @@ type Row = Record<string, any>;
 type Amount = null | number;
 type Vendor = { label: string; value: string };
 const provider = 'antigravity';
+// 三个读取接口均由本页提供错误说明与重试入口。
+const errorOptions = { silentError: true };
 const route = useRoute();
 const router = useRouter();
 const pageKey = getTabKey(router.currentRoute.value);
@@ -135,12 +137,15 @@ async function loadVendors(valid: () => boolean) {
   const options = new Map<string, Vendor>();
   if (!canSelect.value) return [];
   for (let index = 1; valid(); index++) {
-    const res = await uploaderApi.listVendors({
-      provider,
-      page: index,
-      limit: 200,
-      include_usage: admin.value ? '0' : '1',
-    });
+    const res = await uploaderApi.listVendors(
+      {
+        provider,
+        page: index,
+        limit: 200,
+        include_usage: admin.value ? '0' : '1',
+      },
+      errorOptions,
+    );
     if (!valid()) return [];
     if (
       res.role !== (admin.value ? 'admin' : 'vendor') ||
@@ -240,8 +245,8 @@ const { loading, refresh } = usePageRefresh(async (signal) => {
     denied.value = false;
     vendorWarning.value = '';
     try {
-      const options = await loadVendors(valid).catch(() => {
-        if (valid()) vendorWarning.value = '供应商列表暂不可用';
+      const options = await loadVendors(valid).catch((cause) => {
+        if (valid()) vendorWarning.value = formatLoadError(cause);
         return [];
       });
       if (!valid()) continue;
@@ -257,8 +262,6 @@ const { loading, refresh } = usePageRefresh(async (signal) => {
         vendor_id: selected.value?.value,
         ...timeParams(),
       };
-      // 概览与流水共用页内错误态和重试入口。
-      const errorOptions = { silentError: true };
       const [overview, list] = await Promise.all([
         uploaderApi.getUsageOverview(params, errorOptions),
         uploaderApi.listUsageRequests(
@@ -302,11 +305,18 @@ const { loading, refresh } = usePageRefresh(async (signal) => {
     } catch (cause) {
       if (!valid()) continue;
       resetData();
-      error.value = formatLoadError(cause, '用量数据读取失败');
+      error.value = formatLoadError(cause);
     }
     return;
   }
 });
+
+// 等主请求结束后再展示辅助故障，避免先闪出筛选错误再重复报错。
+const filterFailure = computed(() =>
+  !loading.value && !denied.value && vendorWarning.value !== error.value
+    ? vendorWarning.value
+    : '',
+);
 
 function reload() {
   revision++;
@@ -734,14 +744,21 @@ const missing = computed(() =>
             :model-value="selected?.value"
             filterable
             clearable
-            :disabled="loading"
-            :placeholder="scopeLabel"
+            :disabled="loading || (!!vendorWarning && !filterFailure)"
+            :placeholder="filterFailure ? '供应商筛选失败' : scopeLabel"
             aria-label="选择供应商"
             :fit-input-width="false"
             no-data-text="暂无可选供应商"
             @change="changeVendor"
           >
-            <ElOption :label="scopeLabel" value="" />
+            <template #empty>
+              <div v-if="filterFailure" class="vendor-failure">
+                {{ filterFailure }}
+                <ElButton link type="primary" @click="refresh">重试</ElButton>
+              </div>
+              <div v-else class="vendor-failure">未找到匹配的供应商</div>
+            </template>
+            <ElOption v-if="!vendorWarning" :label="scopeLabel" value="" />
             <ElOption
               v-for="v in vendors"
               :key="v.value"
@@ -749,10 +766,19 @@ const missing = computed(() =>
               :label="v.label"
             />
           </ElSelect>
+          <ElButton
+            v-if="filterFailure"
+            link
+            type="primary"
+            aria-label="重试供应商筛选"
+            @click="refresh"
+          >
+            重试
+          </ElButton>
         </template>
       </SpPageHead>
       <div
-        v-if="selected || range.window === 'custom' || vendorWarning"
+        v-if="selected || range.window === 'custom'"
         class="filters"
       >
         <span v-if="selected" class="sp-chip">
@@ -779,22 +805,20 @@ const missing = computed(() =>
             ×
           </button>
         </span>
-        <span v-if="vendorWarning" class="sp-text-warn">{{
-          vendorWarning
-        }}</span>
       </div>
       <SpState
         v-if="denied"
-        mode="warn"
-        title="无法查询该供应商"
-        detail="该供应商不在当前可查询范围内，或暂时无法核实权限。"
+        :mode="vendorWarning ? 'error' : 'warn'"
+        :title="vendorWarning ? '供应商筛选加载失败' : '无法查询该供应商'"
+        :detail="vendorWarning || '该供应商不在当前可查询范围内，或暂时无法核实权限。'"
+        @retry="refresh"
       >
         <ElButton @click="changeVendor()">清除供应商筛选</ElButton>
       </SpState>
       <SpState
         v-else-if="error"
         mode="error"
-        title="用量加载失败"
+        :title="vendorWarning === error ? '用量和供应商筛选加载失败' : '用量加载失败'"
         :detail="error"
         @retry="refresh"
       />
@@ -1065,6 +1089,11 @@ fieldset {
 }
 .vendor {
   width: 142px;
+}
+.vendor-failure {
+  max-width: 280px;
+  padding: 10px 14px;
+  color: var(--sp-muted);
 }
 .filters {
   display: flex;
