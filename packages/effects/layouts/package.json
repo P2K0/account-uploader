@@ -20,6 +20,10 @@
     ".": {
       "types": "./src/index.ts",
       "default": "./src/index.ts"
+    },
+    "./iframe-view": {
+      "types": "./src/iframe/iframe-view.vue",
+      "default": "./src/iframe/iframe-view.vue"
     }
   },
   "dependencies": {
