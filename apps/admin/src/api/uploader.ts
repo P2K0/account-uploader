@@ -194,7 +194,8 @@ export const uploaderApi = {
     }),
   reconnect: (options?: RequestErrorOptions) =>
     requestClient.post<UpstreamStatus>('/reconnect', undefined, options),
-  getOptions: () => requestClient.get<Record<string, any>>('/options'),
+  getOptions: (options?: RequestErrorOptions) =>
+    requestClient.get<Record<string, any>>('/options', options),
   getDashboard: (params?: { end_date?: string; provider?: string; start_date?: string; window?: string }) =>
     requestClient.get<Record<string, any>>('/dashboard', { params }),
 
@@ -324,7 +325,8 @@ export const uploaderApi = {
     q?: string;
     sort?: string;
     status?: string;
-  }) => requestClient.get<Record<string, any>>('/proxies', { params }),
+  }, options?: RequestErrorOptions) =>
+    requestClient.get<Record<string, any>>('/proxies', { ...options, params }),
   inspectProxies: (payload: { default_protocol?: string; text: string }) =>
     requestClient.post<Record<string, any>>('/proxies/inspect', payload),
   importProxies: (payload: { commit: boolean; force?: boolean; text: string }) =>
