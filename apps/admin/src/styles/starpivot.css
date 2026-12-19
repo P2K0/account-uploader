@@ -343,35 +343,6 @@ html:root.dark {
   --el-color-info-light-9: var(--sp-neutral-soft);
 }
 
-/* 过渡期兼容 A1–A10 的旧页面。引用清零后再移除。 */
-:root {
-  --sp-sidebar: var(--sp-side);
-  --sp-well: var(--sp-surface-2);
-  --sp-surface-elevated: var(--sp-surface);
-  --sp-surface-muted: var(--sp-track);
-  --sp-border-subtle: var(--sp-line);
-  --sp-border-strong: var(--sp-line-strong);
-  --sp-table-row-hover: var(--sp-surface-2);
-  --sp-pop-shadow: var(--sp-shadow-pop);
-  --sp-t1: var(--sp-fg);
-  --sp-t2: var(--sp-fg-2);
-  --sp-t3: var(--sp-muted);
-  --sp-t4: var(--sp-placeholder);
-  --sp-accent-contrast: var(--sp-on-accent);
-  --sp-green: var(--sp-ok);
-  --sp-yellow: var(--sp-warn);
-  --sp-red: var(--sp-bad);
-  --sp-indigo: var(--sp-m3);
-  --sp-cache: var(--sp-m2);
-  --sp-claude: var(--sp-m3);
-  --sp-fresh: var(--sp-track);
-  --sp-primary-btn-bg: var(--sp-accent);
-  --sp-primary-btn-fg: var(--sp-on-accent);
-  --sp-primary-btn-hover: var(--sp-accent-hover);
-  --sp-ease-out: var(--sp-ease);
-  --sp-edge: none;
-  --sp-card-shadow: none;
-}
 .sp-workbench-page {
   display: flex;
   flex-direction: column;
@@ -389,21 +360,21 @@ html:root.dark {
 .sp-page-subtitle {
   margin-top: 4px;
   font-size: 13px;
-  color: var(--sp-t3);
+  color: var(--sp-muted);
 }
 
 .sp-kpi-card {
   border-radius: var(--sp-r-panel);
-  border: 1px solid var(--sp-border-subtle);
+  border: 1px solid var(--sp-line);
   background-color: var(--sp-surface);
   padding: 16px 20px;
   transition:
-    border-color 0.2s var(--sp-ease-out),
-    background-color 0.2s var(--sp-ease-out);
+    border-color 0.2s var(--sp-ease),
+    background-color 0.2s var(--sp-ease);
 }
 
 .sp-kpi-card:hover {
-  border-color: var(--sp-border-strong);
+  border-color: var(--sp-line-strong);
 }
 
 .sp-kpi-card.is-clickable {
@@ -421,15 +392,15 @@ html:root.dark {
   width: 100%;
   overflow: hidden;
   border-radius: 9999px;
-  background-color: var(--sp-fresh);
+  background-color: var(--sp-track);
 }
 
 .sp-mini-bar__fill {
   height: 100%;
   border-radius: 9999px;
   transition:
-    width 0.25s var(--sp-ease-out),
-    background-color 0.25s var(--sp-ease-out);
+    width 0.25s var(--sp-ease),
+    background-color 0.25s var(--sp-ease);
 }
 
 .sp-status-pill {
@@ -455,17 +426,17 @@ html:root.dark {
 
 .sp-status-pill.is-green {
   color: var(--sp-ok-text);
-  background: color-mix(in srgb, var(--sp-green) 15%, transparent);
+  background: color-mix(in srgb, var(--sp-ok) 15%, transparent);
 }
 
 .sp-status-pill.is-yellow {
   color: var(--sp-warn-text);
-  background: color-mix(in srgb, var(--sp-yellow) 15%, transparent);
+  background: color-mix(in srgb, var(--sp-warn) 15%, transparent);
 }
 
 .sp-status-pill.is-red {
   color: var(--sp-bad-text);
-  background: color-mix(in srgb, var(--sp-red) 15%, transparent);
+  background: color-mix(in srgb, var(--sp-bad) 15%, transparent);
 }
 
 .sp-status-pill.is-accent {
@@ -474,8 +445,8 @@ html:root.dark {
 }
 
 .sp-status-pill.is-muted {
-  color: var(--sp-t3);
-  background: color-mix(in srgb, var(--sp-t3) 14%, transparent);
+  color: var(--sp-muted);
+  background: color-mix(in srgb, var(--sp-muted) 14%, transparent);
 }
 
 .sp-text-green {
@@ -511,15 +482,15 @@ html:root.dark {
 }
 
 .sp-badge-indigo {
-  color: var(--sp-indigo);
-  background: color-mix(in srgb, var(--sp-indigo) 12%, transparent);
-  border: 1px solid color-mix(in srgb, var(--sp-indigo) 30%, transparent);
+  color: var(--sp-m3);
+  background: color-mix(in srgb, var(--sp-m3) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--sp-m3) 30%, transparent);
 }
 
 .sp-badge-red {
   color: var(--sp-bad-text);
-  background: color-mix(in srgb, var(--sp-red) 12%, transparent);
-  border: 1px solid color-mix(in srgb, var(--sp-red) 35%, transparent);
+  background: color-mix(in srgb, var(--sp-bad) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--sp-bad) 35%, transparent);
 }
 
 .sp-filter-pill.is-active {
